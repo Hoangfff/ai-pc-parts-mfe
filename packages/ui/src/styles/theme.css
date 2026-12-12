@@ -1,0 +1,86 @@
+:root {
+  /* Brand & Accent */
+  --color-primary: #660000;
+  --color-primary-hover: #7d0000;
+  --color-primary-dark: #420000;
+  --color-primary-muted: rgba(102, 0, 0, 0.28);
+
+  --color-accent: #d9a000;
+  --color-accent-hover: #ebb314;
+  --color-accent-text: #110c00;
+  --color-accent-muted: rgba(217, 160, 0, 0.16);
+
+  /* Dark Surfaces */
+  --bg-base: #0a0a0d;
+  --bg-surface: #121217;
+  --bg-elevated: #1a1a22;
+  --bg-hover: #22222c;
+  --bg-input: #0f0f14;
+
+  /* Borders */
+  --border-subtle: #272732;
+  --border-strong: #3a3a48;
+
+  /* Text */
+  --text-primary: #f4f4f6;
+  --text-secondary: #a1a1b0;
+  --text-muted: #71717f;
+
+  /* Semantic */
+  --color-success: #22c55e;
+  --color-danger: #ef4444;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 9999px;
+
+  /* Shadows */
+  --shadow-card: 0 4px 20px rgba(0, 0, 0, 0.45);
+  --shadow-glow-primary: 0 0 24px rgba(102, 0, 0, 0.35);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font-family: inherit;
+}
+
+/* Custom dark scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-base);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius-pill);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-primary);
+}

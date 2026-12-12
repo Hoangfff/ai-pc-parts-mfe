@@ -27,3 +27,5 @@ pnpm-debug.log*
 *.pem
 .vscode
 .idea
+
+.agents

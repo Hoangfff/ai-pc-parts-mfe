@@ -1,0 +1,31 @@
+export const DESIGN_TOKENS = {
+  colors: {
+    brandPrimary: "#660000",
+    brandPrimaryHover: "#7d0000",
+    brandPrimaryMuted: "rgba(102, 0, 0, 0.25)",
+    accent: "#D9A000",
+    accentHover: "#eab308",
+    accentMuted: "rgba(217, 160, 0, 0.16)",
+    bgBase: "#0a0a0d",
+    bgSurface: "#121217",
+    bgElevated: "#1a1a22",
+    bgHover: "#22222c",
+    borderSubtle: "#272732",
+    borderStrong: "#383846",
+    textPrimary: "#f4f4f6",
+    textSecondary: "#a1a1b0",
+    textMuted: "#71717f",
+    success: "#22c55e",
+    danger: "#ef4444",
+  },
+  radii: {
+    sm: "6px",
+    md: "10px",
+    lg: "14px",
+    pill: "9999px",
+  },
+  fonts: {
+    sans: "var(--font-sans), system-ui, -apple-system, sans-serif",
+    mono: "var(--font-mono), ui-monospace, monospace",
+  },
+} as const;

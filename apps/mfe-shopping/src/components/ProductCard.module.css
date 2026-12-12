@@ -1,0 +1,216 @@
+.cardList {
+  display: grid;
+  grid-template-columns: 150px 1fr 220px;
+  gap: 1.25rem;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 1.1rem;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.cardList:hover {
+  border-color: var(--color-primary-hover);
+  box-shadow: var(--shadow-glow-primary);
+}
+
+.cardGrid {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.85rem;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.cardGrid:hover {
+  border-color: var(--color-primary-hover);
+  box-shadow: var(--shadow-glow-primary);
+}
+
+.imageBox {
+  background: linear-gradient(145deg, #1b1b24 0%, #0e0e13 100%);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  height: 136px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+}
+
+.imageBox::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at top right, rgba(102, 0, 0, 0.35), transparent 65%);
+  pointer-events: none;
+}
+
+.cpuChip {
+  width: 66px;
+  height: 66px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #272733, #13131a);
+  border: 2px solid var(--color-accent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+}
+
+.cpuSub {
+  font-size: 0.58rem;
+  color: var(--color-accent);
+  margin-top: 2px;
+}
+
+.infoCol {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.metaRow {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.brandTag {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-accent);
+  letter-spacing: 0.04em;
+}
+
+.title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-primary);
+  cursor: pointer;
+  margin: 0;
+}
+
+.title:hover {
+  color: var(--color-accent);
+}
+
+.specList {
+  margin: 0.2rem 0 0;
+  padding-left: 1.1rem;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+
+.priceCol {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  border-left: 1px solid var(--border-subtle);
+  padding-left: 1.1rem;
+}
+
+.cardGrid .priceCol {
+  border-left: none;
+  border-top: 1px solid var(--border-subtle);
+  padding-left: 0;
+  padding-top: 0.75rem;
+}
+
+.priceRow {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.priceMain {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.priceCents {
+  font-size: 0.85rem;
+  vertical-align: super;
+}
+
+.priceStrike {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.shipping {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-success);
+}
+
+.seller {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.actionsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.wishBtn {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.wishBtn:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.compareLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+@media (max-width: 768px) {
+  .cardList {
+    grid-template-columns: 1fr;
+  }
+
+  .priceCol {
+    border-left: none;
+    border-top: 1px solid var(--border-subtle);
+    padding-left: 0;
+    padding-top: 0.75rem;
+  }
+}
