@@ -2,23 +2,28 @@
 
 import React, { useMemo, useState } from "react";
 import { Badge, Button, ChatbotPanel, SiteHeader } from "@repo/ui";
-import { PC_COMPONENT_CATEGORIES } from "../data/categories";
+import { useHomeCatalog } from "../hooks/useHomeCatalog";
 import styles from "./HostHomeShell.module.css";
 
 export function HostHomeShell() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isChatOpen, setIsChatOpen] = useState(true);
+  const { categories, isLoadingCategories, error } = useHomeCatalog();
 
   const filteredCategories = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return PC_COMPONENT_CATEGORIES;
-    return PC_COMPONENT_CATEGORIES.filter(
+    if (!q) return categories;
+    return categories.filter(
       (cat) =>
         cat.title.toLowerCase().includes(q) ||
         cat.description.toLowerCase().includes(q) ||
-        cat.subcategories.some((sub) => sub.label.toLowerCase().includes(q))
+        cat.subcategories.some(
+          (sub) =>
+            sub.label.toLowerCase().includes(q) ||
+            sub.items.some((item) => item.title.toLowerCase().includes(q))
+        )
     );
-  }, [searchQuery]);
+  }, [categories, searchQuery]);
 
   return (
     <div className={styles.shell}>
@@ -26,7 +31,6 @@ export function HostHomeShell() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         searchTag="All Parts"
-        cartCount={1}
         isChatOpen={isChatOpen}
         onToggleChat={() => setIsChatOpen((o) => !o)}
       />
@@ -45,7 +49,7 @@ export function HostHomeShell() {
               </p>
             </div>
             <div className={styles.heroActions}>
-              <a href="/shopping">
+              <a href="/shopping?category=cpus&sub=intel-desktop">
                 <Button variant="accent" size="lg" pill>
                   Shop Desktop CPUs ▸
                 </Button>
@@ -70,37 +74,115 @@ export function HostHomeShell() {
               </a>
             </div>
 
-            <div className={styles.categoryGrid} style={{ marginTop: "1rem" }}>
-              {filteredCategories.map((category) => (
-                <article key={category.id} className={styles.categoryCard}>
-                  <div className={styles.cardTop}>
-                    <div className={styles.cardTitleGroup}>
-                      <div className={styles.iconBox}>{category.icon}</div>
-                      <div>
-                        <h3 className={styles.cardTitle}>{category.title}</h3>
-                        <span className={styles.itemCount}>{category.itemCount}</span>
+            {error && (
+              <div
+                style={{
+                  marginTop: "1rem",
+                  padding: "1rem",
+                  borderRadius: "var(--radius-md)",
+                  border: "1px solid var(--color-danger)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                Could not load categories: {error}
+              </div>
+            )}
+
+            {isLoadingCategories ? (
+              <div className={styles.categoryGrid} style={{ marginTop: "1rem" }}>
+                {Array.from({ length: 8 }).map((_, idx) => (
+                  <div key={idx} className={styles.skeletonCard} />
+                ))}
+              </div>
+            ) : (
+              <div className={styles.categoryGrid} style={{ marginTop: "1rem" }}>
+                {filteredCategories.map((category) => {
+                  const totalLoadedItems = category.subcategories.reduce(
+                    (sum, s) => sum + s.items.length,
+                    0
+                  );
+                  const allSubsLoaded =
+                    !category.isLoadingSubs &&
+                    category.subcategories.every((s) => !s.isLoadingItems);
+
+                  return (
+                    <article key={category.id} className={styles.categoryCard}>
+                      <div className={styles.cardTop}>
+                        <div className={styles.cardTitleGroup}>
+                          <div className={styles.iconBox}>{category.icon}</div>
+                          <div>
+                            <a
+                              href={`/shopping?category=${encodeURIComponent(category.id)}`}
+                              className={styles.cardTitleLink}
+                            >
+                              <h3 className={styles.cardTitle}>{category.title}</h3>
+                            </a>
+                            <span className={styles.itemCount}>
+                              {allSubsLoaded
+                                ? `${totalLoadedItems} product lines`
+                                : "Fetching inventory..."}
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
 
-                  <p className={styles.cardDesc}>{category.description}</p>
+                      <p className={styles.cardDesc}>{category.description}</p>
 
-                  <ul className={styles.subList}>
-                    {category.subcategories.map((sub) => (
-                      <li key={sub.label}>
-                        <a href={sub.href} className={styles.subLink}>
-                          <span>{sub.label}</span>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
-                            {sub.badge && <Badge variant="accent">{sub.badge}</Badge>}
-                            <span className={styles.subArrow}>▸</span>
-                          </span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </article>
-              ))}
-            </div>
+                      <ul className={styles.subList}>
+                        {category.isLoadingSubs
+                          ? Array.from({ length: 3 }).map((_, idx) => (
+                              <li key={idx} className={styles.skeletonRow} />
+                            ))
+                          : category.subcategories.map((sub) => (
+                              <li key={sub.id}>
+                                <a
+                                  href={`/shopping?category=${encodeURIComponent(
+                                    category.id
+                                  )}&sub=${encodeURIComponent(sub.id)}`}
+                                  className={styles.subLink}
+                                >
+                                  <div className={styles.subLabelCol}>
+                                    <span>{sub.label}</span>
+                                    <span className={styles.subMeta}>
+                                      {sub.isLoadingItems ? (
+                                        "Loading items..."
+                                      ) : (
+                                        <>
+                                          {sub.items.length}{" "}
+                                          {sub.items.length === 1 ? "item" : "items"}
+                                          {sub.minPrice !== null && (
+                                            <>
+                                              {" "}
+                                              •{" "}
+                                              <span className={styles.subPrice}>
+                                                from ${sub.minPrice.toFixed(2)}
+                                              </span>
+                                            </>
+                                          )}
+                                        </>
+                                      )}
+                                    </span>
+                                  </div>
+                                  <span
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "0.4rem",
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    {sub.badge && <Badge variant="accent">{sub.badge}</Badge>}
+                                    <span className={styles.subArrow}>▸</span>
+                                  </span>
+                                </a>
+                              </li>
+                            ))}
+                      </ul>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </section>
         </main>
 

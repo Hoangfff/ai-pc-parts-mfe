@@ -2,13 +2,24 @@
 
 import React, { useMemo, useState } from "react";
 import { Badge, Button, ChatbotPanel, SiteHeader } from "@repo/ui";
-import { INITIAL_CART_ITEMS, type CartItem } from "../data/cart";
+import { useCartCheckout } from "../hooks/useCartCheckout";
 import styles from "./CheckoutShell.module.css";
 
 type CheckoutStep = "cart" | "checkout" | "confirmed";
 
 export function CheckoutShell() {
-  const [items, setItems] = useState<CartItem[]>(INITIAL_CART_ITEMS);
+  const {
+    items,
+    isLoading,
+    busyLineId,
+    isPlacingOrder,
+    confirmedOrder,
+    error,
+    changeQuantity,
+    removeLine,
+    submitOrder,
+  } = useCartCheckout();
+
   const [step, setStep] = useState<CheckoutStep>("cart");
   const [searchQuery, setSearchQuery] = useState("");
   const [isChatOpen, setIsChatOpen] = useState(true);
@@ -17,21 +28,21 @@ export function CheckoutShell() {
   const [promoInput, setPromoInput] = useState("");
   const [promoApplied, setPromoApplied] = useState(false);
 
-  const totalItems = useMemo(() => items.reduce((acc, i) => acc + i.qty, 0), [items]);
-  const subtotal = useMemo(() => items.reduce((acc, i) => acc + i.price * i.qty, 0), [items]);
+  const totalItems = useMemo(() => items.reduce((acc, i) => acc + i.quantity, 0), [items]);
+  const subtotal = useMemo(
+    () => items.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0),
+    [items]
+  );
   const discount = promoApplied ? subtotal * 0.1 : 0;
   const shippingCost = shippingMethod === "nextday" ? 19.99 : 0;
   const estimatedTax = (subtotal - discount) * 0.0825;
   const grandTotal = subtotal - discount + shippingCost + estimatedTax;
 
-  const updateQty = (id: string, delta: number) => {
-    setItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, qty: Math.max(1, item.qty + delta) } : item))
-    );
-  };
-
-  const removeItem = (id: string) => {
-    setItems((prev) => prev.filter((item) => item.id !== id));
+  const handlePlaceOrder = async () => {
+    const order = await submitOrder(shippingMethod, promoApplied);
+    if (order) {
+      setStep("confirmed");
+    }
   };
 
   return (
@@ -69,27 +80,47 @@ export function CheckoutShell() {
             </span>
           </div>
 
-          {step === "confirmed" ? (
+          {error && (
+            <div
+              style={{
+                padding: "0.75rem 1rem",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--color-danger)",
+                color: "var(--text-primary)",
+                fontSize: "0.85rem",
+              }}
+            >
+              {error}
+            </div>
+          )}
+
+          {step === "confirmed" && confirmedOrder ? (
             <div className={styles.confirmBox}>
               <Badge variant="success">Order Confirmed</Badge>
-              <h1 style={{ margin: 0, fontSize: "1.65rem" }}>Thank you for your CoreForge order!</h1>
-              <p style={{ margin: 0, color: "var(--text-secondary)", maxWidth: "480px" }}>
-                Order <strong>#CF-904821</strong> is being prepared. Your AI-verified compatible
-                components will ship via{" "}
-                <strong>
-                  {shippingMethod === "nextday" ? "Next-Day Air" : "Free Express Shipping"}
-                </strong>
-                .
+              <h1 style={{ margin: 0, fontSize: "1.65rem" }}>
+                Thank you for your CoreForge order!
+              </h1>
+              <p style={{ margin: 0, color: "var(--text-secondary)", maxWidth: "520px" }}>
+                Order <strong>#{confirmedOrder.id}</strong> (${confirmedOrder.total.toFixed(2)}) is
+                now processing and will ship via <strong>{confirmedOrder.shippingMethod}</strong>.
               </p>
-              <div style={{ display: "flex", gap: "0.75rem", marginTop: "0.5rem" }}>
-                <a href="/shopping">
+              <div
+                style={{
+                  display: "flex",
+                  gap: "0.75rem",
+                  marginTop: "0.5rem",
+                  flexWrap: "wrap",
+                  justifyContent: "center",
+                }}
+              >
+                <a href="/profile">
                   <Button variant="accent" size="lg" pill>
-                    Continue Shopping ▸
+                    View Order in Profile ▸
                   </Button>
                 </a>
-                <a href="/">
+                <a href="/shopping">
                   <Button variant="outline" size="lg" pill>
-                    Back to Home
+                    Continue Shopping
                   </Button>
                 </a>
               </div>
@@ -104,67 +135,111 @@ export function CheckoutShell() {
                       <Badge variant="accent">✓ AI Compatibility Verified</Badge>
                     </h1>
 
-                    {items.length === 0 ? (
-                      <div style={{ padding: "2rem 0", textAlign: "center", color: "var(--text-secondary)" }}>
+                    {isLoading ? (
+                      <div
+                        style={{
+                          padding: "2.25rem 0",
+                          textAlign: "center",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        Fetching your cart items...
+                      </div>
+                    ) : items.length === 0 ? (
+                      <div
+                        style={{
+                          padding: "2rem 0",
+                          textAlign: "center",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
                         Your cart is empty.{" "}
-                        <a href="/shopping" style={{ color: "var(--color-accent)" }}>
-                          Browse Desktop CPUs ▸
+                        <a href="/" style={{ color: "var(--color-accent)", fontWeight: 600 }}>
+                          Browse Component Categories ▸
                         </a>
                       </div>
                     ) : (
-                      items.map((item) => (
-                        <div key={item.id} className={styles.cartItem}>
-                          <div className={styles.itemThumb}>
-                            <span>{item.brand}</span>
-                            <span className={styles.itemThumbSub}>{item.accentLabel}</span>
-                          </div>
+                      items.map((item) => {
+                        const isBusy = busyLineId === item.id;
+                        return (
+                          <div
+                            key={item.id}
+                            className={styles.cartItem}
+                            style={{ opacity: isBusy ? 0.6 : 1 }}
+                          >
+                            <a
+                              href={`/shopping/products/${encodeURIComponent(item.productId)}`}
+                              className={styles.itemThumb}
+                            >
+                              <span>{item.brand}</span>
+                              <span className={styles.itemThumbSub}>{item.accentLabel}</span>
+                            </a>
 
-                          <div className={styles.itemInfo}>
-                            <h3 className={styles.itemTitle}>{item.title}</h3>
-                            <span className={styles.itemMeta}>
-                              Model #: {item.modelNumber} &nbsp;|&nbsp; Sold by{" "}
-                              <strong>{item.seller}</strong>
-                            </span>
-                            <div className={styles.itemActions}>
-                              <div className={styles.qtyStepper}>
+                            <div className={styles.itemInfo}>
+                              <a
+                                href={`/shopping/products/${encodeURIComponent(item.productId)}`}
+                                style={{ color: "inherit" }}
+                              >
+                                <h3 className={styles.itemTitle}>{item.title}</h3>
+                              </a>
+                              <div
+                                style={{
+                                  fontSize: "0.8rem",
+                                  color: "var(--color-accent)",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                Variety: {item.varietyLabel}
+                              </div>
+                              <span className={styles.itemMeta}>
+                                Model #: {item.modelNumber} &nbsp;|&nbsp; Unit: $
+                                {item.unitPrice.toFixed(2)} &nbsp;|&nbsp; Sold by{" "}
+                                <strong>{item.seller}</strong>
+                              </span>
+                              <div className={styles.itemActions}>
+                                <div className={styles.qtyStepper}>
+                                  <button
+                                    type="button"
+                                    className={styles.qtyBtn}
+                                    disabled={isBusy || item.quantity <= 1}
+                                    onClick={() => changeQuantity(item.id, item.quantity - 1)}
+                                  >
+                                    −
+                                  </button>
+                                  <span className={styles.qtyVal}>{item.quantity}</span>
+                                  <button
+                                    type="button"
+                                    className={styles.qtyBtn}
+                                    disabled={isBusy}
+                                    onClick={() => changeQuantity(item.id, item.quantity + 1)}
+                                  >
+                                    +
+                                  </button>
+                                </div>
                                 <button
                                   type="button"
-                                  className={styles.qtyBtn}
-                                  onClick={() => updateQty(item.id, -1)}
+                                  className={styles.removeBtn}
+                                  disabled={isBusy}
+                                  onClick={() => removeLine(item.id)}
                                 >
-                                  −
-                                </button>
-                                <span className={styles.qtyVal}>{item.qty}</span>
-                                <button
-                                  type="button"
-                                  className={styles.qtyBtn}
-                                  onClick={() => updateQty(item.id, 1)}
-                                >
-                                  +
+                                  Remove
                                 </button>
                               </div>
-                              <button
-                                type="button"
-                                className={styles.removeBtn}
-                                onClick={() => removeItem(item.id)}
-                              >
-                                Remove
-                              </button>
+                            </div>
+
+                            <div className={styles.itemPriceCol}>
+                              <span className={styles.itemPrice}>
+                                ${(item.unitPrice * item.quantity).toFixed(2)}
+                              </span>
+                              {item.originalPrice && (
+                                <span className={styles.itemStrike}>
+                                  ${(item.originalPrice * item.quantity).toFixed(2)}
+                                </span>
+                              )}
                             </div>
                           </div>
-
-                          <div className={styles.itemPriceCol}>
-                            <span className={styles.itemPrice}>
-                              ${(item.price * item.qty).toFixed(2)}
-                            </span>
-                            {item.originalPrice && (
-                              <span className={styles.itemStrike}>
-                                ${(item.originalPrice * item.qty).toFixed(2)}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ))
+                        );
+                      })
                     )}
                   </section>
                 ) : (
@@ -229,7 +304,14 @@ export function CheckoutShell() {
                         <strong>$19.99</strong>
                       </label>
 
-                      <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.25rem", flexWrap: "wrap" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "0.5rem",
+                          marginTop: "0.25rem",
+                          flexWrap: "wrap",
+                        }}
+                      >
                         {(
                           [
                             ["card", "Credit / Debit Card"],
@@ -307,7 +389,7 @@ export function CheckoutShell() {
                     size="lg"
                     pill
                     fullWidth
-                    disabled={items.length === 0}
+                    disabled={isLoading || items.length === 0}
                     onClick={() => setStep("checkout")}
                   >
                     Proceed to Checkout ▸
@@ -318,9 +400,10 @@ export function CheckoutShell() {
                     size="lg"
                     pill
                     fullWidth
-                    onClick={() => setStep("confirmed")}
+                    disabled={isPlacingOrder || items.length === 0}
+                    onClick={handlePlaceOrder}
                   >
-                    Place Order ▸
+                    {isPlacingOrder ? "Placing Order..." : "Place Order ▸"}
                   </Button>
                 )}
               </aside>

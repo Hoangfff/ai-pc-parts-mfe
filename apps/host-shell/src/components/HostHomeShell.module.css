@@ -99,7 +99,7 @@
 
 .categoryGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
   gap: 1.1rem;
 }
 
@@ -146,11 +146,19 @@
   flex-shrink: 0;
 }
 
+.cardTitleLink {
+  color: var(--text-primary);
+}
+
+.cardTitleLink:hover .cardTitle {
+  color: var(--color-accent);
+}
+
 .cardTitle {
   margin: 0;
   font-size: 1.02rem;
   font-weight: 700;
-  color: var(--text-primary);
+  transition: color 0.15s ease;
 }
 
 .itemCount {
@@ -180,15 +188,33 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.5rem;
   font-size: 0.82rem;
   color: var(--text-secondary);
-  padding: 0.25rem 0.4rem;
-  border-radius: 4px;
+  padding: 0.35rem 0.45rem;
+  border-radius: 6px;
   transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .subLink:hover {
   background-color: var(--bg-elevated);
+  color: var(--color-accent);
+}
+
+.subLabelCol {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.subMeta {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+.subPrice {
   color: var(--color-accent);
 }
 
@@ -199,4 +225,29 @@
 
 .subLink:hover .subArrow {
   color: var(--color-accent);
+}
+
+@keyframes pulseShimmer {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.skeletonCard {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  height: 230px;
+  animation: pulseShimmer 1.4s ease-in-out infinite;
+}
+
+.skeletonRow {
+  height: 30px;
+  border-radius: 6px;
+  background-color: var(--bg-elevated);
+  animation: pulseShimmer 1.4s ease-in-out infinite;
 }

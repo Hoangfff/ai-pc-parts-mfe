@@ -1,23 +1,14 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Badge, Button, ChatbotPanel, SiteHeader } from "@repo/ui";
-import {
-  DEFAULT_PROFILE,
-  PURCHASE_HISTORY,
-  loadProfile,
-  type UserProfile,
-} from "../data/profile";
+import { useProfileData } from "../hooks/useProfileData";
 import styles from "./Profile.module.css";
 
 export function ProfileView() {
-  const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
+  const { profile, orders, isLoading, error } = useProfileData();
   const [searchQuery, setSearchQuery] = useState("");
   const [isChatOpen, setIsChatOpen] = useState(true);
-
-  useEffect(() => {
-    setProfile(loadProfile());
-  }, []);
 
   return (
     <div className={styles.shell}>
@@ -25,18 +16,30 @@ export function ProfileView() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         searchTag="Account"
-        cartCount={1}
         isChatOpen={isChatOpen}
         onToggleChat={() => setIsChatOpen((o) => !o)}
       />
 
       <div className={styles.workspace}>
         <main className={styles.mainContent}>
+          {error && (
+            <div
+              style={{
+                padding: "0.75rem 1rem",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--color-danger)",
+                fontSize: "0.85rem",
+              }}
+            >
+              {error}
+            </div>
+          )}
+
           <section className={styles.profileBanner}>
             <div className={styles.identityGroup}>
               <div className={styles.avatar}>{profile.avatarInitials}</div>
               <div>
-                <h1 className={styles.name}>{profile.name}</h1>
+                <h1 className={styles.name}>{isLoading ? "Loading profile..." : profile.name}</h1>
                 <div className={styles.meta}>
                   CoreForge Member since {profile.memberSince} &nbsp;•&nbsp; {profile.email}
                 </div>
@@ -96,29 +99,39 @@ export function ProfileView() {
             <h2 className={styles.cardTitle}>
               <span>Purchase History</span>
               <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                {PURCHASE_HISTORY.length} orders
+                {isLoading ? "Fetching..." : `${orders.length} orders`}
               </span>
             </h2>
 
-            {PURCHASE_HISTORY.map((order) => (
-              <div key={order.id} className={styles.orderCard}>
-                <div className={styles.orderTop}>
-                  <span className={styles.orderId}>Order #{order.id}</span>
-                  <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                    {order.date}
-                  </span>
-                  <Badge variant={order.status === "Delivered" ? "success" : "accent"}>
-                    {order.status}
-                  </Badge>
-                  <strong style={{ marginLeft: "auto" }}>${order.total.toFixed(2)}</strong>
-                </div>
-                <ul className={styles.orderItems}>
-                  {order.items.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
+            {isLoading ? (
+              <div style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>
+                Loading your recent orders...
               </div>
-            ))}
+            ) : orders.length === 0 ? (
+              <div style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>
+                No orders yet.
+              </div>
+            ) : (
+              orders.map((order) => (
+                <div key={order.id} className={styles.orderCard}>
+                  <div className={styles.orderTop}>
+                    <span className={styles.orderId}>Order #{order.id}</span>
+                    <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                      {order.date} • {order.shippingMethod}
+                    </span>
+                    <Badge variant={order.status === "Delivered" ? "success" : "accent"}>
+                      {order.status}
+                    </Badge>
+                    <strong style={{ marginLeft: "auto" }}>${order.total.toFixed(2)}</strong>
+                  </div>
+                  <ul className={styles.orderItems}>
+                    {order.items.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))
+            )}
           </section>
         </main>
 

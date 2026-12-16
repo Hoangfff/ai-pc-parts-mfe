@@ -2,23 +2,23 @@
 
 import React from "react";
 import { Badge, Button, StarRating } from "@repo/ui";
-import type { Product } from "../data/products";
+import type { CatalogProduct } from "@repo/core-shared";
 import styles from "./ProductCard.module.css";
 
 interface ProductCardProps {
-  product: Product;
+  product: CatalogProduct;
   viewMode: "list" | "grid";
-  onSelect: (product: Product) => void;
-  onAddToCart: (product: Product) => void;
+  onOpenProduct: (product: CatalogProduct) => void;
 }
 
-export function ProductCard({ product, viewMode, onSelect, onAddToCart }: ProductCardProps) {
-  const whole = Math.floor(product.price);
-  const cents = (product.price % 1).toFixed(2).substring(2);
+export function ProductCard({ product, viewMode, onOpenProduct }: ProductCardProps) {
+  const lowestPrice = Math.min(product.price, ...product.varieties.map((v) => v.price));
+  const whole = Math.floor(lowestPrice);
+  const cents = (lowestPrice % 1).toFixed(2).substring(2);
 
   return (
     <article className={viewMode === "list" ? styles.cardList : styles.cardGrid}>
-      <div className={styles.imageBox} onClick={() => onSelect(product)}>
+      <div className={styles.imageBox} onClick={() => onOpenProduct(product)}>
         <div className={styles.cpuChip}>
           <span>{product.brand.toUpperCase()}</span>
           <span className={styles.cpuSub}>{product.accentLabel}</span>
@@ -31,9 +31,10 @@ export function ProductCard({ product, viewMode, onSelect, onAddToCart }: Produc
           <StarRating rating={product.rating} count={product.reviewCount} />
           <span className={styles.brandTag}>{product.brand.toUpperCase()}</span>
           {product.aiReady && <Badge variant="accent">AI Ready</Badge>}
+          <Badge variant="neutral">{product.varieties.length} varieties</Badge>
         </div>
 
-        <h3 className={styles.title} onClick={() => onSelect(product)}>
+        <h3 className={styles.title} onClick={() => onOpenProduct(product)}>
           {product.title}
         </h3>
 
@@ -46,12 +47,15 @@ export function ProductCard({ product, viewMode, onSelect, onAddToCart }: Produc
       </div>
 
       <div className={styles.priceCol}>
+        <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", fontWeight: 600 }}>
+          {product.varieties.length > 1 ? "Starting from" : "Price"}
+        </div>
         <div className={styles.priceRow}>
           <span className={styles.priceMain}>
             ${whole}
             <span className={styles.priceCents}>.{cents}</span>
           </span>
-          {product.originalPrice && (
+          {product.originalPrice && product.originalPrice > lowestPrice && (
             <span className={styles.priceStrike}>${product.originalPrice.toFixed(2)}</span>
           )}
         </div>
@@ -66,7 +70,7 @@ export function ProductCard({ product, viewMode, onSelect, onAddToCart }: Produc
           size="md"
           pill
           fullWidth
-          onClick={() => onAddToCart(product)}
+          onClick={() => onOpenProduct(product)}
           style={{ marginTop: "0.35rem" }}
         >
           Add to cart ▸
@@ -76,10 +80,9 @@ export function ProductCard({ product, viewMode, onSelect, onAddToCart }: Produc
           <button type="button" className={styles.wishBtn} aria-label="Save to wishlist">
             ♡
           </button>
-          <label className={styles.compareLabel}>
-            <input type="checkbox" style={{ accentColor: "var(--color-accent)" }} />
-            <span>Compare</span>
-          </label>
+          <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+            Pick variety &amp; qty
+          </span>
         </div>
       </div>
     </article>

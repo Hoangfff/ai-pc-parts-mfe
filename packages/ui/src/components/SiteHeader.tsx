@@ -1,11 +1,13 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { NavigationProgress, navigateWithProgress } from "./NavigationProgress";
 import styles from "./SiteHeader.module.css";
 
 export interface SiteHeaderProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
+  onSearchSubmit?: (value: string) => void;
   searchTag?: string;
   cartCount?: number;
   isChatOpen: boolean;
@@ -16,14 +18,62 @@ export interface SiteHeaderProps {
 export function SiteHeader({
   searchQuery,
   onSearchChange,
+  onSearchSubmit,
   searchTag = "All Parts",
-  cartCount = 0,
+  cartCount,
   isChatOpen,
   onToggleChat,
   onLogoClick,
 }: SiteHeaderProps) {
+  const [liveCartCount, setLiveCartCount] = useState<number>(cartCount ?? 0);
+
+  useEffect(() => {
+    if (typeof cartCount === "number") {
+      setLiveCartCount(cartCount);
+    }
+  }, [cartCount]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/cart")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { totalCount?: number } | null) => {
+        if (active && data && typeof data.totalCount === "number") {
+          setLiveCartCount(data.totalCount);
+        }
+      })
+      .catch(() => {
+        // ignore offline initial fetch
+      });
+
+    const onCartUpdated = (event: Event) => {
+      const custom = event as CustomEvent<{ totalCount?: number }>;
+      if (typeof custom.detail?.totalCount === "number") {
+        setLiveCartCount(custom.detail.totalCount);
+      }
+    };
+
+    window.addEventListener("coreforge:cart-updated", onCartUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener("coreforge:cart-updated", onCartUpdated);
+    };
+  }, []);
+
+  const handleSubmitSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (onSearchSubmit) {
+      onSearchSubmit(searchQuery);
+      return;
+    }
+    const trimmed = searchQuery.trim();
+    const target = trimmed ? `/shopping?q=${encodeURIComponent(trimmed)}` : "/shopping";
+    navigateWithProgress(target);
+  };
+
   return (
     <>
+      <NavigationProgress />
       <header className={styles.headerWrapper}>
         <div className={styles.topBar}>
           <a
@@ -42,7 +92,7 @@ export function SiteHeader({
             </div>
           </a>
 
-          <div className={styles.searchBar}>
+          <form className={styles.searchBar} onSubmit={handleSubmitSearch}>
             <span className={styles.sparkle}>✦</span>
             <input
               type="text"
@@ -52,10 +102,10 @@ export function SiteHeader({
               onChange={(e) => onSearchChange(e.target.value)}
             />
             <span className={styles.searchTag}>{searchTag}</span>
-            <button type="button" className={styles.searchBtn} aria-label="Search">
+            <button type="submit" className={styles.searchBtn} aria-label="Search">
               🔍
             </button>
-          </div>
+          </form>
 
           <button
             type="button"
@@ -75,7 +125,7 @@ export function SiteHeader({
             </a>
             <a href="/checkout" className={styles.iconBtn} aria-label="Shopping Cart">
               🛒
-              {cartCount > 0 && <span className={styles.cartBadge}>{cartCount}</span>}
+              {liveCartCount > 0 && <span className={styles.cartBadge}>{liveCartCount}</span>}
             </a>
           </div>
         </div>
@@ -84,16 +134,24 @@ export function SiteHeader({
           <a href="/" className={styles.subNavItem}>
             ☰ All Categories
           </a>
-          <a href="/shopping" className={styles.subNavItem}>
+          <a href="/shopping?category=cpus" className={styles.subNavItem}>
             CPUs &amp; Processors
           </a>
-          <span className={styles.subNavItem}>Build Tools &amp; Resources</span>
-          <span className={styles.subNavItem}>New &amp; Trending</span>
-          <span className={styles.subNavItem}>Shell Shocker</span>
-          <span className={styles.subNavItem}>PC Builder</span>
-          <span className={`${styles.subNavItem} ${styles.subNavBusiness}`}>
-            FOR YOUR BUSINESS ▾
-          </span>
+          <a href="/shopping?category=gpus" className={styles.subNavItem}>
+            Graphics Cards
+          </a>
+          <a href="/shopping?category=motherboards" className={styles.subNavItem}>
+            Motherboards
+          </a>
+          <a href="/shopping?category=memory" className={styles.subNavItem}>
+            Memory (RAM)
+          </a>
+          <a href="/shopping?category=storage" className={styles.subNavItem}>
+            Storage &amp; SSDs
+          </a>
+          <a href="/checkout" className={`${styles.subNavItem} ${styles.subNavBusiness}`}>
+            CART &amp; CHECKOUT ▸
+          </a>
         </nav>
       </header>
 

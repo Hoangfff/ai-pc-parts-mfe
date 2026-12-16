@@ -5,13 +5,9 @@
 }
 
 .backLink {
-  background: transparent;
-  border: none;
   color: var(--color-accent);
   font-size: 0.85rem;
   font-weight: 600;
-  cursor: pointer;
-  padding: 0;
   align-self: flex-start;
 }
 
@@ -21,7 +17,7 @@
 
 .grid {
   display: grid;
-  grid-template-columns: 300px 1fr 290px;
+  grid-template-columns: 290px 1fr 320px;
   gap: 1.5rem;
   align-items: start;
 }
@@ -40,8 +36,8 @@
 }
 
 .chipLarge {
-  width: 130px;
-  height: 130px;
+  width: 136px;
+  height: 136px;
   border-radius: 14px;
   background: linear-gradient(135deg, #272733, #121218);
   border: 3px solid var(--color-accent);
@@ -50,13 +46,15 @@
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono);
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 800;
+  text-align: center;
+  padding: 0.5rem;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
 }
 
 .chipLargeSub {
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   color: var(--color-accent);
   margin-top: 0.25rem;
 }
@@ -64,7 +62,7 @@
 .centerCol {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.8rem;
 }
 
 .storeLink {
@@ -80,11 +78,20 @@
   line-height: 1.35;
 }
 
+.skuBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
 .optionsSection {
-  margin-top: 0.5rem;
+  margin-top: 0.35rem;
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.6rem;
 }
 
 .optionsHeader {
@@ -92,29 +99,82 @@
   color: var(--text-secondary);
 }
 
+.optionsHeader strong {
+  color: var(--color-accent);
+}
+
 .optionsList {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.5rem;
 }
 
 .optionBtn {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.55rem 0.85rem;
+  gap: 0.75rem;
+  padding: 0.65rem 0.9rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background-color: var(--bg-surface);
   color: var(--text-primary);
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   cursor: pointer;
   text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.optionBtn:hover {
+  border-color: var(--color-accent);
 }
 
 .optionBtnActive {
   border-color: var(--color-accent);
   background-color: var(--color-primary-muted);
+  box-shadow: 0 0 0 1px rgba(217, 160, 0, 0.35);
+}
+
+.optionLeft {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.optionTitle {
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.optionSub {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.optionRight {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  font-weight: 700;
+}
+
+.specBox {
+  margin-top: 0.35rem;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.8rem 1rem;
+}
+
+.specList {
+  margin: 0.35rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
 }
 
 .buyBox {
@@ -125,6 +185,14 @@
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+  position: sticky;
+  top: 118px;
+}
+
+.priceRow {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
 }
 
 .priceMain {
@@ -132,10 +200,34 @@
   font-weight: 800;
 }
 
+.priceStrike {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.totalHint {
+  font-size: 0.82rem;
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
 .returns {
   font-size: 0.8rem;
   color: var(--color-success);
   font-weight: 600;
+}
+
+.qtySection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.qtyLabel {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .qtyRow {
@@ -150,22 +242,57 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   overflow: hidden;
+  background: var(--bg-base);
 }
 
 .qtyBtn {
   background: var(--bg-elevated);
   border: none;
   color: var(--text-primary);
-  width: 30px;
-  height: 32px;
+  width: 34px;
+  height: 36px;
   cursor: pointer;
-  font-weight: 700;
+  font-weight: 800;
+  font-size: 1rem;
 }
 
-.qtyVal {
-  padding: 0 0.75rem;
-  font-size: 0.85rem;
-  font-weight: 600;
+.qtyBtn:hover:not(:disabled) {
+  color: var(--color-accent);
+}
+
+.qtyBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.qtyInput {
+  width: 48px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: center;
+  font-size: 0.9rem;
+  font-weight: 700;
+  outline: none;
+  appearance: textfield;
+}
+
+.qtyInput::-webkit-outer-spin-button,
+.qtyInput::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.addedBanner {
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  font-size: 0.8rem;
 }
 
 @media (max-width: 1024px) {

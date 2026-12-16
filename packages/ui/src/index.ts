@@ -5,3 +5,9 @@ export { ToggleSwitch, type ToggleSwitchProps } from "./components/ToggleSwitch"
 export { StarRating, type StarRatingProps } from "./components/StarRating";
 export { SiteHeader, type SiteHeaderProps } from "./components/SiteHeader";
 export { ChatbotPanel, type ChatbotPanelProps } from "./components/ChatbotPanel";
+export {
+  NavigationProgress,
+  startNavigationProgress,
+  doneNavigationProgress,
+  navigateWithProgress,
+} from "./components/NavigationProgress";
