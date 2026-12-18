@@ -1,8 +1,19 @@
 import type { NextConfig } from "next";
 
+const HOST_URL = process.env.HOST_URL ?? "http://localhost:3000";
+
 const nextConfig: NextConfig = {
   basePath: "/profile",
   transpilePackages: ["@repo/core-shared", "@repo/ui"],
+  async rewrites() {
+    return [
+      {
+        source: "/api/:path*",
+        destination: `${HOST_URL}/api/:path*`,
+        basePath: false,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

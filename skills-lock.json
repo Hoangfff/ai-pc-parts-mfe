@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "gemini-api-dev": {
+      "source": "google-gemini/gemini-skills",
+      "sourceType": "github",
+      "skillPath": "skills/gemini-api-dev/SKILL.md",
+      "computedHash": "428c8073d1409b1d22db58f43e7b0b73a5399eeb164c9ffbac38c54840502c0e"
+    }
+  }
+}

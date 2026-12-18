@@ -1,3 +1,7 @@
+export * from "./types";
+export * from "./seed-catalog";
+export * from "./api-client";
+
 export interface Product {
   id: string;
   name: string;
@@ -28,10 +32,6 @@ export interface PaymentProfile {
   expiry: string;
 }
 
-/**
- * Deterministic PSU wattage recommendation engine.
- * Adds a 25% safety headroom and rounds up to standard PSU tiers.
- */
 export function calculateRecommendedPsu(items: Product[]): {
   totalWattage: number;
   recommendedPsu: number;
