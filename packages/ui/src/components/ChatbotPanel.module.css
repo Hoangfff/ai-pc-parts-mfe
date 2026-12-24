@@ -125,6 +125,58 @@
   font-size: 0.82rem;
   max-width: 92%;
   line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.assistantTurn {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.modeSwitch {
+  display: inline-flex;
+  background: var(--bg-base);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  padding: 2px;
+  gap: 2px;
+}
+
+.modeBtn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 0.16rem 0.45rem;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.modeBtnActive {
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+}
+
+.toolStatus {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  background: rgba(217, 160, 0, 0.08);
+  border: 1px dashed rgba(217, 160, 0, 0.35);
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
+}
+
+.errorBanner {
+  font-size: 0.74rem;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: 8px;
+  padding: 0.55rem 0.7rem;
+  line-height: 1.4;
 }
 
 .footer {

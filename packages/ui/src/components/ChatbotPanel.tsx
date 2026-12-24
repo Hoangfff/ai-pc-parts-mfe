@@ -1,53 +1,115 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
+import {
+  useCelesteAgent,
+  type AgentAction,
+  type AgentMfeContext,
+} from "@repo/ai-service-facade";
+import type { PcBuildDraft, PrebuiltPc } from "@repo/core-shared";
+import {
+  ActionConfirmCard,
+  BuildProposalCard,
+  PartsSearchCard,
+  PerformanceCompareCard,
+  PrebuiltPcCard,
+  type BenchmarkCompareOutput,
+  type SearchPartPreview,
+} from "./AgentWidgets";
 import styles from "./ChatbotPanel.module.css";
-
-interface Message {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-}
 
 export interface ChatbotPanelProps {
   onClose: () => void;
   activeContext?: string;
+  mfeContext?: AgentMfeContext;
   quickPrompts?: string[];
 }
 
-const DEFAULT_PROMPTS = ["Filter results", "Compare products", "Best value", "Build a 1440p PC"];
-
-const INITIAL_MESSAGES: Message[] = [
-  {
-    id: "m1",
-    role: "assistant",
-    text: "Hey! Celeste here. Ask me to compare parts, check socket compatibility, or plan your next PC build.",
-  },
+const DEFAULT_PROMPTS = [
+  "Tư vấn PC gaming tầm $1,200",
+  "So sánh Ryzen 7 9800X3D vs Core Ultra 9",
+  "Xem PC build sẵn dưới $1,500",
+  "Kiểm tra tương thích & nguồn PSU",
 ];
+
+const TOOL_STATUS_LABELS: Record<string, string> = {
+  "tool-searchExternalParts": "Đang tìm linh kiện từ nguồn ngoài...",
+  "tool-searchPrebuiltPcs": "Đang kéo danh sách PC build sẵn...",
+  "tool-proposePcBuild": "Đang lắp ráp & kiểm tra tương thích PC...",
+  "tool-swapBuildPart": "Đang hoán đổi linh kiện & tính lại PSU...",
+  "tool-compareProductsAndBenchmarks": "Đang so sánh thông số & kéo benchmark...",
+  "tool-prepareMfeAction": "Đang chuẩn bị thao tác giao diện...",
+};
+
+function renderToolPart(part: Record<string, unknown>, key: string) {
+  const type = String(part.type ?? "");
+  const state = String(part.state ?? "");
+  const output = part.output as Record<string, unknown> | undefined;
+
+  if (state !== "output-available" || !output) {
+    return (
+      <div key={key} className={styles.toolStatus}>
+        <span className={styles.sparkle}>✦</span>{" "}
+        {TOOL_STATUS_LABELS[type] ?? "Đang xử lý công cụ AI..."}
+      </div>
+    );
+  }
+
+  if ((type === "tool-proposePcBuild" || type === "tool-swapBuildPart") && output.build) {
+    return <BuildProposalCard key={key} build={output.build as PcBuildDraft} />;
+  }
+
+  if (type === "tool-searchPrebuiltPcs" && Array.isArray(output.prebuilts)) {
+    return <PrebuiltPcCard key={key} prebuilts={output.prebuilts as PrebuiltPc[]} />;
+  }
+
+  if (type === "tool-searchExternalParts" && Array.isArray(output.products)) {
+    return <PartsSearchCard key={key} products={output.products as SearchPartPreview[]} />;
+  }
+
+  if (type === "tool-compareProductsAndBenchmarks") {
+    return <PerformanceCompareCard key={key} data={output as BenchmarkCompareOutput} />;
+  }
+
+  if (type === "tool-prepareMfeAction" && output.action) {
+    return <ActionConfirmCard key={key} action={output.action as AgentAction} />;
+  }
+
+  return null;
+}
 
 export function ChatbotPanel({
   onClose,
   activeContext,
+  mfeContext,
   quickPrompts = DEFAULT_PROMPTS,
 }: ChatbotPanelProps) {
-  const [messages, setMessages] = useState<Message[]>(INITIAL_MESSAGES);
   const [input, setInput] = useState("");
 
-  const sendMessage = (text: string) => {
+  const mergedContext = useMemo<AgentMfeContext>(
+    () => ({
+      ...(mfeContext ?? {}),
+      viewedProductTitle: mfeContext?.viewedProductTitle ?? activeContext,
+    }),
+    [mfeContext, activeContext]
+  );
+
+  const {
+    messages,
+    isStreaming,
+    error,
+    mode,
+    setMode,
+    sendPrompt,
+    stop,
+    resetSession,
+  } = useCelesteAgent({ context: mergedContext });
+
+  const handleSend = (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
-
-    const userMsg: Message = { id: `u-${Date.now()}`, role: "user", text: trimmed };
-    const botMsg: Message = {
-      id: `a-${Date.now() + 1}`,
-      role: "assistant",
-      text: activeContext
-        ? `For "${activeContext.slice(0, 48)}...", I recommend pairing it with a DDR5-6000+ kit and a 240mm+ AIO cooler.`
-        : `Got it! Looking into "${trimmed}". The Ryzen 7 9800X3D leads in 1440p gaming, while Core Ultra 9 285K excels in multi-core productivity.`,
-    };
-
-    setMessages((prev) => [...prev, userMsg, botMsg]);
+    if (!trimmed || isStreaming) return;
     setInput("");
+    void sendPrompt(trimmed);
   };
 
   return (
@@ -58,10 +120,28 @@ export function ChatbotPanel({
           <span>Ask Celeste</span>
         </div>
         <div className={styles.headerActions}>
+          <div className={styles.modeSwitch} role="group" aria-label="AI reasoning mode">
+            <button
+              type="button"
+              className={`${styles.modeBtn} ${mode === "fast" ? styles.modeBtnActive : ""}`}
+              onClick={() => setMode("fast")}
+              title="Fast mode (Flash — quota cao)"
+            >
+              Fast
+            </button>
+            <button
+              type="button"
+              className={`${styles.modeBtn} ${mode === "deep" ? styles.modeBtnActive : ""}`}
+              onClick={() => setMode("deep")}
+              title="Deep mode (Pro — phân tích sâu)"
+            >
+              Deep
+            </button>
+          </div>
           <button
             type="button"
             className={styles.headerBtn}
-            onClick={() => setMessages(INITIAL_MESSAGES)}
+            onClick={() => void resetSession()}
             title="New chat"
           >
             ✎
@@ -75,7 +155,7 @@ export function ChatbotPanel({
       <div className={styles.body}>
         <div className={styles.promoCard}>
           <div className={styles.promoTitle}>
-            Build a 1440p gaming PC under $1,500 or compare LGA 1851 vs AM5 CPUs.
+            Tư vấn cấu hình PC tương thích 100%, so sánh hiệu năng hoặc tìm PC build sẵn theo ngân sách.
           </div>
           <div className={styles.chipRow}>
             {quickPrompts.map((label) => (
@@ -83,7 +163,8 @@ export function ChatbotPanel({
                 key={label}
                 type="button"
                 className={styles.chip}
-                onClick={() => sendMessage(label)}
+                disabled={isStreaming}
+                onClick={() => handleSend(label)}
               >
                 {label}
               </button>
@@ -91,38 +172,94 @@ export function ChatbotPanel({
           </div>
         </div>
 
-        {messages.map((msg) => (
-          <div key={msg.id} className={msg.role === "user" ? styles.msgUser : styles.msgBot}>
-            {msg.text}
+        {messages.length === 0 && (
+          <div className={styles.msgBot}>
+            Chào bạn! Mình là <strong>Celeste</strong> — trợ lý phần cứng AI của CoreForge. Hãy nhập ngân sách hoặc tựa game bạn muốn chơi để mình đề xuất cấu hình tương thích ngay nhé!
           </div>
-        ))}
+        )}
+
+        {messages.map((msg) => {
+          if (msg.role === "user") {
+            const userText = Array.isArray(msg.parts)
+              ? msg.parts
+                  .filter((p): p is { type: "text"; text: string } => p.type === "text")
+                  .map((p) => p.text)
+                  .join("")
+              : "";
+            return (
+              <div key={msg.id} className={styles.msgUser}>
+                {userText}
+              </div>
+            );
+          }
+
+          return (
+            <div key={msg.id} className={styles.assistantTurn}>
+              {Array.isArray(msg.parts) &&
+                msg.parts.map((part, idx) => {
+                  const p = part as Record<string, unknown>;
+                  if (p.type === "text" && typeof p.text === "string" && p.text.trim()) {
+                    return (
+                      <div key={`${msg.id}-t-${idx}`} className={styles.msgBot}>
+                        {p.text}
+                      </div>
+                    );
+                  }
+                  if (typeof p.type === "string" && p.type.startsWith("tool-")) {
+                    return renderToolPart(p, `${msg.id}-tool-${idx}`);
+                  }
+                  return null;
+                })}
+            </div>
+          );
+        })}
+
+        {isStreaming && (
+          <div className={styles.toolStatus}>
+            <span className={styles.sparkle}>✦</span> Celeste đang suy nghĩ...
+          </div>
+        )}
+
+        {error && <div className={styles.errorBanner}>{error}</div>}
       </div>
 
       <div className={styles.footer}>
         <div className={styles.inputBox}>
           <textarea
             className={styles.textarea}
-            placeholder="Tell me what you are looking to find or build today..."
+            placeholder="Nhập ngân sách, nhu cầu hoặc linh kiện cần so sánh..."
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
-                sendMessage(input);
+                handleSend(input);
               }
             }}
           />
-          <button
-            type="button"
-            className={styles.sendBtn}
-            onClick={() => sendMessage(input)}
-            aria-label="Send message"
-          >
-            →
-          </button>
+          {isStreaming ? (
+            <button
+              type="button"
+              className={styles.sendBtn}
+              onClick={() => stop()}
+              aria-label="Stop response"
+              title="Stop"
+            >
+              ■
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={styles.sendBtn}
+              onClick={() => handleSend(input)}
+              aria-label="Send message"
+            >
+              →
+            </button>
+          )}
         </div>
         <div className={styles.disclaimer}>
-          You&apos;re using CoreForge AI Mode (Celeste), which can make mistakes.
+          CoreForge AI Agent ({mode === "deep" ? "Deep" : "Fast"} Mode) • Giá &amp; tương thích kiểm định tự động.
         </div>
       </div>
     </aside>

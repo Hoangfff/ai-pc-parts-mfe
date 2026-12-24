@@ -6,6 +6,13 @@ export { StarRating, type StarRatingProps } from "./components/StarRating";
 export { SiteHeader, type SiteHeaderProps } from "./components/SiteHeader";
 export { ChatbotPanel, type ChatbotPanelProps } from "./components/ChatbotPanel";
 export {
+  BuildProposalCard,
+  PrebuiltPcCard,
+  PartsSearchCard,
+  PerformanceCompareCard,
+  ActionConfirmCard,
+} from "./components/AgentWidgets";
+export {
   NavigationProgress,
   startNavigationProgress,
   doneNavigationProgress,
