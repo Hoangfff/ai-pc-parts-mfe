@@ -2,19 +2,32 @@ import type {
   CartSnapshot,
   CatalogProduct,
   CategorySummary,
+  CompatibilityReport,
+  PcBuildDraft,
+  PcBuildSlotItem,
+  PcBuildSlotKey,
+  PrebuiltPc,
   ProfileSnapshot,
   PurchaseOrder,
+  SourcesHealthReport,
   SubCategory,
   UserProfileData,
 } from "./types";
 
 export const CART_UPDATED_EVENT = "coreforge:cart-updated";
+export const BUILD_UPDATED_EVENT = "coreforge:build-updated";
 
 function notifyCartUpdated(snapshot: CartSnapshot): void {
   if (typeof window !== "undefined") {
     window.dispatchEvent(
       new CustomEvent(CART_UPDATED_EVENT, { detail: { totalCount: snapshot.totalCount } })
     );
+  }
+}
+
+function notifyBuildUpdated(build: PcBuildDraft): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(BUILD_UPDATED_EVENT, { detail: { build } }));
   }
 }
 
@@ -49,11 +62,13 @@ export async function fetchProducts(params?: {
   category?: string;
   sub?: string;
   q?: string;
+  limit?: number;
 }): Promise<CatalogProduct[]> {
   const search = new URLSearchParams();
   if (params?.category) search.set("category", params.category);
   if (params?.sub) search.set("sub", params.sub);
   if (params?.q) search.set("q", params.q);
+  if (typeof params?.limit === "number") search.set("limit", String(params.limit));
   const queryString = search.toString();
   const url = queryString ? `/api/products?${queryString}` : "/api/products";
   const data = await requestJson<{ products: CatalogProduct[] }>(url);
@@ -65,6 +80,75 @@ export async function fetchProductById(productId: string): Promise<CatalogProduc
     `/api/products/${encodeURIComponent(productId)}`
   );
   return data.product;
+}
+
+export async function fetchPrebuiltPcs(params?: {
+  q?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  useCase?: PrebuiltPc["useCase"];
+}): Promise<PrebuiltPc[]> {
+  const search = new URLSearchParams();
+  if (params?.q) search.set("q", params.q);
+  if (typeof params?.minPrice === "number") search.set("minPrice", String(params.minPrice));
+  if (typeof params?.maxPrice === "number") search.set("maxPrice", String(params.maxPrice));
+  if (params?.useCase) search.set("useCase", params.useCase);
+  const queryString = search.toString();
+  const url = queryString ? `/api/prebuilts?${queryString}` : "/api/prebuilts";
+  const data = await requestJson<{ prebuilts: PrebuiltPc[] }>(url);
+  return data.prebuilts;
+}
+
+export async function fetchBuildDraft(): Promise<PcBuildDraft> {
+  const data = await requestJson<{ build: PcBuildDraft }>("/api/build");
+  return data.build;
+}
+
+export async function saveBuildDraftApi(payload: {
+  name?: string;
+  budget?: number;
+  slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>;
+}): Promise<PcBuildDraft> {
+  const data = await requestJson<{ build: PcBuildDraft }>("/api/build", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+  notifyBuildUpdated(data.build);
+  return data.build;
+}
+
+export async function swapBuildPartApi(payload: {
+  slot: PcBuildSlotKey;
+  productId: string | null;
+  varietyId?: string;
+}): Promise<PcBuildDraft> {
+  const data = await requestJson<{ build: PcBuildDraft }>("/api/build", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+  notifyBuildUpdated(data.build);
+  return data.build;
+}
+
+export async function clearBuildDraftApi(): Promise<PcBuildDraft> {
+  const data = await requestJson<{ build: PcBuildDraft }>("/api/build", {
+    method: "DELETE",
+  });
+  notifyBuildUpdated(data.build);
+  return data.build;
+}
+
+export async function checkBuildCompatibilityApi(
+  slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem | CatalogProduct>>
+): Promise<CompatibilityReport> {
+  return requestJson<CompatibilityReport>("/api/build/compatibility", {
+    method: "POST",
+    body: JSON.stringify({ slots }),
+  });
+}
+
+export async function fetchSourcesHealth(): Promise<SourcesHealthReport> {
+  return requestJson<SourcesHealthReport>("/api/health/sources");
 }
 
 export async function fetchCart(): Promise<CartSnapshot> {
@@ -118,7 +202,9 @@ export async function fetchProfile(): Promise<ProfileSnapshot> {
   return requestJson<ProfileSnapshot>("/api/profile");
 }
 
-export async function updateProfileApi(profile: UserProfileData): Promise<{ profile: UserProfileData }> {
+export async function updateProfileApi(
+  profile: UserProfileData
+): Promise<{ profile: UserProfileData }> {
   return requestJson<{ profile: UserProfileData }>("/api/profile", {
     method: "PUT",
     body: JSON.stringify(profile),
