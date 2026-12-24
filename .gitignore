@@ -7,6 +7,8 @@ node_modules
 .next/
 out/
 build
+!apps/host-shell/src/app/api/build/
+!apps/host-shell/src/app/api/build/**
 dist
 
 # Turborepo
@@ -30,3 +32,4 @@ pnpm-debug.log*
 
 .agents
 .data/
+local documents/
