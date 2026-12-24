@@ -5,7 +5,7 @@ const CHECKOUT_URL = process.env.CHECKOUT_URL ?? "http://localhost:3002";
 const PROFILE_URL = process.env.PROFILE_URL ?? "http://localhost:3003";
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@repo/core-shared", "@repo/ui"],
+  transpilePackages: ["@repo/core-shared", "@repo/ui", "@repo/ai-service-facade"],
   async rewrites() {
     return [
       {

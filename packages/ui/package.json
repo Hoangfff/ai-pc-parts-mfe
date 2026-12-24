@@ -11,6 +11,10 @@
   "scripts": {
     "lint": "tsc --noEmit"
   },
+  "dependencies": {
+    "@repo/ai-service-facade": "workspace:*",
+    "@repo/core-shared": "workspace:*"
+  },
   "devDependencies": {
     "@types/react": "^19.0.0",
     "react": "^19.0.0",

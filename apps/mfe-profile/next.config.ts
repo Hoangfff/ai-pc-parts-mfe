@@ -4,7 +4,7 @@ const HOST_URL = process.env.HOST_URL ?? "http://localhost:3000";
 
 const nextConfig: NextConfig = {
   basePath: "/profile",
-  transpilePackages: ["@repo/core-shared", "@repo/ui"],
+  transpilePackages: ["@repo/core-shared", "@repo/ui", "@repo/ai-service-facade"],
   async rewrites() {
     return [
       {

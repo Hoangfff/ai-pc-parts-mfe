@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.149",
+    "@repo/ai-service-facade": "workspace:*",
     "@repo/core-shared": "workspace:*",
     "@repo/ui": "workspace:*",
     "@supabase/supabase-js": "^2.121.0",
