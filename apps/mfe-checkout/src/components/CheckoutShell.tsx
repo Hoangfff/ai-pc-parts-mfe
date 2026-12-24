@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { calculateOrderTotals, PROMO_CODE_FORGE10 } from "@repo/core-shared";
 import { Badge, Button, ChatbotPanel, SiteHeader } from "@repo/ui";
 import { useCartCheckout } from "../hooks/useCartCheckout";
 import styles from "./CheckoutShell.module.css";
@@ -29,14 +30,14 @@ export function CheckoutShell() {
   const [promoApplied, setPromoApplied] = useState(false);
 
   const totalItems = useMemo(() => items.reduce((acc, i) => acc + i.quantity, 0), [items]);
-  const subtotal = useMemo(
+  const rawSubtotal = useMemo(
     () => items.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0),
     [items]
   );
-  const discount = promoApplied ? subtotal * 0.1 : 0;
-  const shippingCost = shippingMethod === "nextday" ? 19.99 : 0;
-  const estimatedTax = (subtotal - discount) * 0.0825;
-  const grandTotal = subtotal - discount + shippingCost + estimatedTax;
+  const { subtotal, discount, shippingCost, estimatedTax, grandTotal } = useMemo(
+    () => calculateOrderTotals(rawSubtotal, { shippingMethod, promoApplied }),
+    [rawSubtotal, shippingMethod, promoApplied]
+  );
 
   const handlePlaceOrder = async () => {
     const order = await submitOrder(shippingMethod, promoApplied);
@@ -350,7 +351,7 @@ export function CheckoutShell() {
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      if (promoInput.trim().toUpperCase() === "FORGE10") {
+                      if (promoInput.trim().toUpperCase() === PROMO_CODE_FORGE10) {
                         setPromoApplied(true);
                       }
                     }}
