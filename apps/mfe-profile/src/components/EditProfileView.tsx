@@ -209,6 +209,7 @@ export function EditProfileView() {
           <ChatbotPanel
             onClose={() => setIsChatOpen(false)}
             activeContext="Editing Profile & Payment"
+            mfeContext={{ currentZone: "profile", pathname: "/profile/edit" }}
           />
         )}
       </div>

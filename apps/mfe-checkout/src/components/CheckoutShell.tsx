@@ -416,6 +416,11 @@ export function CheckoutShell() {
           <ChatbotPanel
             onClose={() => setIsChatOpen(false)}
             activeContext={`Cart (${totalItems} items, $${grandTotal.toFixed(2)})`}
+            mfeContext={{
+              currentZone: "checkout",
+              pathname: "/checkout",
+              cartCount: totalItems,
+            }}
             quickPrompts={[
               "Check part compatibility",
               "Apply best promo code",

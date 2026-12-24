@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { subscribeAgentAction } from "@repo/ai-service-facade";
 import { ChatbotPanel, SiteHeader, startNavigationProgress } from "@repo/ui";
 import type { CatalogProduct } from "@repo/core-shared";
 import { useShoppingCatalog } from "../hooks/useShoppingCatalog";
@@ -38,6 +39,25 @@ export function ShoppingShell() {
     setSelectedBrands([]);
     setSelectedSockets([]);
   }, [categoryParam, subParam]);
+
+  useEffect(() => {
+    return subscribeAgentAction((action) => {
+      if (action.type === "APPLY_SHOPPING_FILTER") {
+        const payload = action.payload ?? {};
+        if (typeof payload.q === "string") {
+          setSearchQuery(payload.q);
+        }
+        if (typeof payload.category === "string") {
+          const search = new URLSearchParams();
+          search.set("category", payload.category);
+          if (typeof payload.sub === "string") search.set("sub", payload.sub);
+          if (typeof payload.q === "string") search.set("q", payload.q);
+          startNavigationProgress();
+          router.push(`/?${search.toString()}`);
+        }
+      }
+    });
+  }, [router]);
 
   const {
     products,
@@ -327,6 +347,12 @@ export function ShoppingShell() {
           <ChatbotPanel
             onClose={() => setIsChatOpen(false)}
             activeContext={headingTitle}
+            mfeContext={{
+              currentZone: "shopping",
+              pathname: "/shopping",
+              activeCategory: activeCategory?.title ?? categoryParam,
+              activeSubcategory: activeSubcategory?.label ?? subParam,
+            }}
           />
         )}
       </div>

@@ -123,6 +123,14 @@ export function ProductDetailPageShell({ productId }: ProductDetailPageShellProp
           <ChatbotPanel
             onClose={() => setIsChatOpen(false)}
             activeContext={product?.title}
+            mfeContext={{
+              currentZone: "shopping",
+              pathname: `/shopping/products/${productId}`,
+              activeCategory: categoryMeta?.title,
+              activeSubcategory: subMeta?.label,
+              viewedProductId: product?.id ?? productId,
+              viewedProductTitle: product?.title,
+            }}
           />
         )}
       </div>

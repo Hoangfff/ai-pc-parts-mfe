@@ -139,6 +139,7 @@ export function ProfileView() {
           <ChatbotPanel
             onClose={() => setIsChatOpen(false)}
             activeContext={`Account: ${profile.name}`}
+            mfeContext={{ currentZone: "profile", pathname: "/profile" }}
             quickPrompts={[
               "Track my latest order",
               "Check warranty status",

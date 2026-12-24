@@ -189,11 +189,12 @@ export function HostHomeShell() {
         {isChatOpen && (
           <ChatbotPanel
             onClose={() => setIsChatOpen(false)}
+            mfeContext={{ currentZone: "home", pathname: "/" }}
             quickPrompts={[
-              "Best CPU for 1440p",
-              "Intel vs AMD",
-              "Build under $1,500",
-              "Check compatibility",
+              "Tư vấn PC gaming tầm $1,200",
+              "So sánh Ryzen 7 9800X3D vs Core Ultra 9",
+              "Xem PC build sẵn dưới $1,500",
+              "Kiểm tra tương thích & PSU",
             ]}
           />
         )}
