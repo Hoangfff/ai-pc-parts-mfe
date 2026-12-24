@@ -11,6 +11,8 @@
   "dependencies": {
     "@repo/core-shared": "workspace:*",
     "@repo/ui": "workspace:*",
+    "@supabase/supabase-js": "^2.121.0",
+    "@upstash/redis": "^1.41.1",
     "next": "^15.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
