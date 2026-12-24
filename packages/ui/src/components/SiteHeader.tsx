@@ -149,6 +149,9 @@ export function SiteHeader({
           <a href="/shopping?category=storage" className={styles.subNavItem}>
             Storage &amp; SSDs
           </a>
+          <a href="/builder" className={styles.subNavItem} style={{ color: "var(--color-accent)", fontWeight: 700 }}>
+            ✦ AI PC Builder
+          </a>
           <a href="/checkout" className={`${styles.subNavItem} ${styles.subNavBusiness}`}>
             CART &amp; CHECKOUT ▸
           </a>
