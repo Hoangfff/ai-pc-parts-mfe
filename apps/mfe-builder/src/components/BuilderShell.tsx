@@ -1,0 +1,355 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import type { PcBuildDraft, PcBuildSlotKey } from "@repo/core-shared";
+import { Badge, Button, ChatbotPanel, SiteHeader, navigateWithProgress } from "@repo/ui";
+import { usePcBuilder } from "../hooks/usePcBuilder";
+import { PartPickerModal } from "./PartPickerModal";
+import styles from "./BuilderShell.module.css";
+
+const BUILD_SLOTS: Array<{ key: PcBuildSlotKey; label: string; icon: string }> = [
+  { key: "cpu", label: "CPU", icon: "🔲" },
+  { key: "motherboard", label: "Mainboard", icon: "🧩" },
+  { key: "gpu", label: "GPU", icon: "🎮" },
+  { key: "ram", label: "RAM", icon: "⚡" },
+  { key: "storage", label: "SSD / Storage", icon: "💾" },
+  { key: "psu", label: "PSU (Nguồn)", icon: "🔌" },
+  { key: "cooler", label: "Tản nhiệt", icon: "❄️" },
+  { key: "case", label: "Case / Vỏ máy", icon: "🖥️" },
+];
+
+function estimateGameFps(build: PcBuildDraft | null) {
+  const gpuPrice = build?.slots.gpu?.price ?? 0;
+  const cpuPrice = build?.slots.cpu?.price ?? 0;
+  if (gpuPrice === 0 && cpuPrice === 0) {
+    return { cyberpunk1440p: 0, cs21080p: 0, valorant1080p: 0 };
+  }
+  const gpuTier = Math.min(1.6, Math.max(0.35, gpuPrice / 550));
+  const cpuTier = Math.min(1.4, Math.max(0.45, cpuPrice / 320));
+  return {
+    cyberpunk1440p: Math.round(68 * gpuTier + 14 * cpuTier),
+    cs21080p: Math.round(180 * cpuTier + 135 * gpuTier),
+    valorant1080p: Math.round(230 * cpuTier + 150 * gpuTier),
+  };
+}
+
+export function BuilderShell() {
+  const {
+    build,
+    isLoading,
+    busySlot,
+    isAddingToCart,
+    feedback,
+    error,
+    swapSlot,
+    updateBudget,
+    resetBuild,
+    addBuildToCart,
+  } = usePcBuilder();
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isChatOpen, setIsChatOpen] = useState(true);
+  const [pickerSlot, setPickerSlot] = useState<PcBuildSlotKey | null>(null);
+  const [budgetDraft, setBudgetDraft] = useState<number>(1500);
+
+  const effectiveBudget = build?.budget ?? budgetDraft;
+  const totalPrice = build?.totalPrice ?? 0;
+  const budgetPct = effectiveBudget > 0 ? Math.min(100, Math.round((totalPrice / effectiveBudget) * 100)) : 0;
+  const overBudget = effectiveBudget > 0 && totalPrice > effectiveBudget;
+
+  const compat = build?.compatibility;
+  const fps = useMemo(() => estimateGameFps(build), [build]);
+
+  const handleBudgetPreset = (amount: number) => {
+    setBudgetDraft(amount);
+    void updateBudget(amount);
+  };
+
+  return (
+    <div className={styles.shell}>
+      <SiteHeader
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchTag="Builder"
+        isChatOpen={isChatOpen}
+        onToggleChat={() => setIsChatOpen((o) => !o)}
+      />
+
+      <div className={styles.workspace}>
+        <main className={styles.mainContent}>
+          <div className={styles.topHeader}>
+            <div>
+              <span className={styles.eyebrow}>✦ MFE Zone :3004 — Interactive AI PC Builder</span>
+              <h1 className={styles.pageTitle}>{build?.name ?? "Custom PC Build Workspace"}</h1>
+            </div>
+            <div className={styles.headerBtns}>
+              <Button variant="outline" size="sm" pill onClick={() => void resetBuild()}>
+                Làm mới cấu hình
+              </Button>
+              <Button
+                variant="accent"
+                size="md"
+                pill
+                disabled={isAddingToCart || !build || (compat?.filledSlots ?? 0) === 0}
+                onClick={async () => {
+                  const ok = await addBuildToCart();
+                  if (ok) navigateWithProgress("/checkout");
+                }}
+              >
+                {isAddingToCart ? "Đang thêm..." : "Thêm cả bộ vào giỏ ▸"}
+              </Button>
+            </div>
+          </div>
+
+          {error && <div className={styles.errorBox}>{error}</div>}
+          {feedback && <div className={styles.successBox}>✓ {feedback}</div>}
+
+          <div className={styles.builderGrid}>
+            {/* PANEL 1: INTERACTIVE PC VISUAL BLUEPRINT */}
+            <section className={styles.chassisPanel}>
+              <div className={styles.panelHead}>
+                <h2 className={styles.panelTitle}>1. PC Configurator Blueprint</h2>
+                <Badge variant={compat?.compatible ? "success" : "deal"}>
+                  {compat ? `${compat.filledSlots}/${compat.totalSlots} khe` : "0/8 khe"}
+                </Badge>
+              </div>
+
+              <div className={styles.chassisBox}>
+                <div className={styles.chassisGlow} />
+                <div className={styles.chassisInner}>
+                  <div className={styles.chassisHeader}>
+                    <span>COREFORGE ATX RIG</span>
+                    <span>⚡ {compat?.totalWattage ?? 0}W TDP</span>
+                  </div>
+
+                  <div className={styles.nodeGrid}>
+                    {BUILD_SLOTS.map(({ key, label, icon }) => {
+                      const installed = build?.slots[key];
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          className={`${styles.hwNode} ${installed ? styles.hwNodeActive : ""}`}
+                          onClick={() => setPickerSlot(key)}
+                        >
+                          <span className={styles.hwNodeIcon}>{icon}</span>
+                          <span className={styles.hwNodeLabel}>{label}</span>
+                          <span className={styles.hwNodeValue}>
+                            {installed ? installed.brand : "+ Chưa lắp"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <p className={styles.hintText}>
+                Mẹo: Nhắn cho <strong>Ask Celeste</strong> bên phải (VD:{" "}
+                <em>&ldquo;Tư vấn PC gaming tầm $1,200&rdquo;</em>) để AI tự lắp linh kiện thực tế và cập nhật trực tiếp vào khung này!
+              </p>
+            </section>
+
+            {/* RIGHT COLUMN: PANEL 2 (PARTS MATRIX) + PANEL 3 (PERFORMANCE & BUDGET) */}
+            <div className={styles.rightStack}>
+              {/* PANEL 2: PARTS MATRIX & COMPATIBILITY */}
+              <section className={styles.card}>
+                <div className={styles.panelHead}>
+                  <h2 className={styles.panelTitle}>2. Parts Matrix &amp; Compatibility</h2>
+                  <Badge variant={compat?.compatible ?? true ? "success" : "deal"}>
+                    {compat?.compatible ?? true
+                      ? `✓ ${compat?.scorePercent ?? 100}% Tương thích`
+                      : `⚠ Không tương thích (${compat?.scorePercent ?? 0}%)`}
+                  </Badge>
+                </div>
+
+                {isLoading ? (
+                  <div className={styles.emptyMsg}>Đang tải bản nháp cấu hình từ Cloud Store...</div>
+                ) : (
+                  <div className={styles.slotTable}>
+                    {BUILD_SLOTS.map(({ key, label, icon }) => {
+                      const item = build?.slots[key];
+                      const isBusy = busySlot === key;
+                      return (
+                        <div key={key} className={styles.slotRow} style={{ opacity: isBusy ? 0.55 : 1 }}>
+                          <div className={styles.slotLeft}>
+                            <span className={styles.slotTag}>
+                              {icon} {label}
+                            </span>
+                            {item ? (
+                              <div className={styles.slotPartInfo}>
+                                <span className={styles.slotPartTitle}>{item.title}</span>
+                                <span className={styles.slotPartMeta}>
+                                  {item.brand}
+                                  {item.specsDetail?.socket ? ` • ${item.specsDetail.socket}` : ""}
+                                  {item.specsDetail?.ramType ? ` • ${item.specsDetail.ramType}` : ""}
+                                  {item.specsDetail?.psuWattage ? ` • ${item.specsDetail.psuWattage}W` : ""}
+                                  {item.source ? ` • ${item.source}` : ""}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className={styles.slotEmpty}>Chưa chọn linh kiện</span>
+                            )}
+                          </div>
+
+                          <div className={styles.slotRight}>
+                            {item && <span className={styles.priceVal}>${item.price.toFixed(2)}</span>}
+                            <Button
+                              variant={item ? "outline" : "primary"}
+                              size="sm"
+                              onClick={() => setPickerSlot(key)}
+                              disabled={isBusy}
+                            >
+                              {item ? "[Thay đổi]" : "+ Chọn"}
+                            </Button>
+                            {item && (
+                              <button
+                                type="button"
+                                className={styles.clearBtn}
+                                title="Bỏ linh kiện"
+                                disabled={isBusy}
+                                onClick={() => void swapSlot(key, null)}
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {compat && compat.issues.length > 0 && (
+                  <div className={styles.issuePanel}>
+                    {compat.issues.map((issue) => (
+                      <div
+                        key={issue.id}
+                        className={issue.severity === "error" ? styles.issueErr : styles.issueWarn}
+                      >
+                        {issue.severity === "error" ? "⛔" : "⚠️"} {issue.message}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* PANEL 3: PERFORMANCE & BUDGET PREDICTOR */}
+              <section className={styles.card}>
+                <div className={styles.panelHead}>
+                  <h2 className={styles.panelTitle}>3. Performance &amp; Budget Predictor</h2>
+                  <div className={styles.budgetChips}>
+                    {[1000, 1500, 2200, 3000].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        className={`${styles.budgetChip} ${
+                          effectiveBudget === amt ? styles.budgetChipActive : ""
+                        }`}
+                        onClick={() => handleBudgetPreset(amt)}
+                      >
+                        ${amt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className={styles.fpsGrid}>
+                  <div className={styles.metricBox}>
+                    <div className={styles.metricTop}>
+                      <span>Cyberpunk 2077 (1440p High)</span>
+                      <strong>{fps.cyberpunk1440p > 0 ? `~${fps.cyberpunk1440p} FPS` : "—"}</strong>
+                    </div>
+                    <div className={styles.barTrack}>
+                      <div
+                        className={styles.barFillCyan}
+                        style={{ width: `${Math.min(100, Math.round((fps.cyberpunk1440p / 140) * 100))}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className={styles.metricBox}>
+                    <div className={styles.metricTop}>
+                      <span>CS2 (1080p Competitive)</span>
+                      <strong>{fps.cs21080p > 0 ? `~${fps.cs21080p} FPS` : "—"}</strong>
+                    </div>
+                    <div className={styles.barTrack}>
+                      <div
+                        className={styles.barFillGreen}
+                        style={{ width: `${Math.min(100, Math.round((fps.cs21080p / 400) * 100))}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className={styles.metricBox}>
+                    <div className={styles.metricTop}>
+                      <span>Valorant (1080p High)</span>
+                      <strong>{fps.valorant1080p > 0 ? `~${fps.valorant1080p} FPS` : "—"}</strong>
+                    </div>
+                    <div className={styles.barTrack}>
+                      <div
+                        className={styles.barFillGold}
+                        style={{ width: `${Math.min(100, Math.round((fps.valorant1080p / 450) * 100))}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className={styles.budgetSummary}>
+                  <div className={styles.metricTop}>
+                    <span>
+                      Ngân sách: <strong>${totalPrice.toFixed(2)}</strong> / ${effectiveBudget.toFixed(0)}
+                    </span>
+                    <span style={{ color: overBudget ? "var(--color-danger)" : "var(--color-success)", fontWeight: 700 }}>
+                      {overBudget
+                        ? `Vượt $${(totalPrice - effectiveBudget).toFixed(2)}`
+                        : `Còn dư $${(effectiveBudget - totalPrice).toFixed(2)}`}
+                    </span>
+                  </div>
+                  <div className={styles.barTrack}>
+                    <div
+                      className={overBudget ? styles.barFillRed : styles.barFillGreen}
+                      style={{ width: `${budgetPct}%` }}
+                    />
+                  </div>
+                  <div className={styles.psuHint}>
+                    ⚡ Công suất ước tính: <strong>{compat?.totalWattage ?? 0}W</strong> • Nguồn khuyến nghị:{" "}
+                    <strong>≥ {compat?.recommendedPsu ?? 550}W</strong>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </main>
+
+        {isChatOpen && (
+          <ChatbotPanel
+            onClose={() => setIsChatOpen(false)}
+            mfeContext={{
+              currentZone: "builder",
+              pathname: "/builder",
+            }}
+            quickPrompts={[
+              "Tư vấn PC gaming tầm $1,200",
+              "Đổi GPU sang dòng RTX mạnh hơn",
+              "So sánh CPU hiện tại với Ryzen 7 9800X3D",
+              "Thêm toàn bộ cấu hình này vào giỏ",
+            ]}
+          />
+        )}
+      </div>
+
+      {pickerSlot && (
+        <PartPickerModal
+          slot={pickerSlot}
+          onClose={() => setPickerSlot(null)}
+          onSelect={(productId) => {
+            const targetSlot = pickerSlot;
+            setPickerSlot(null);
+            void swapSlot(targetSlot, productId);
+          }}
+        />
+      )}
+    </div>
+  );
+}

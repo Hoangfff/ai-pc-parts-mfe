@@ -1,0 +1,525 @@
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-base);
+}
+
+.workspace {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+}
+
+.mainContent {
+  flex: 1;
+  min-width: 0;
+  padding: 1.25rem 1.75rem 2.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.topHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.eyebrow {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-accent);
+}
+
+.pageTitle {
+  margin: 0.15rem 0 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.headerBtns {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.builderGrid {
+  display: grid;
+  grid-template-columns: 0.92fr 1.28fr;
+  gap: 1.15rem;
+  align-items: start;
+}
+
+.chassisPanel,
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 1.1rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.rightStack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.panelTitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.mutedSub {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* Chassis Blueprint */
+.chassisBox {
+  position: relative;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(217, 160, 0, 0.3);
+  background: radial-gradient(circle at 50% 25%, rgba(102, 0, 0, 0.35), #0b0b10 70%);
+  padding: 1rem;
+  overflow: hidden;
+}
+
+.chassisGlow {
+  position: absolute;
+  inset: -40% 20% auto;
+  height: 160px;
+  background: radial-gradient(circle, rgba(217, 160, 0, 0.2), transparent 70%);
+  pointer-events: none;
+}
+
+.chassisInner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.chassisHeader {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono), monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--color-accent);
+  border-bottom: 1px dashed var(--border-strong);
+  padding-bottom: 0.5rem;
+}
+
+.nodeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.6rem;
+}
+
+.hwNode {
+  background: rgba(18, 18, 24, 0.88);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.7rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  cursor: pointer;
+  color: var(--text-secondary);
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.hwNode:hover {
+  border-color: var(--color-accent);
+  transform: translateY(-1px);
+}
+
+.hwNodeActive {
+  border-color: rgba(34, 197, 94, 0.55);
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.12), rgba(18, 18, 24, 0.95));
+  color: var(--text-primary);
+}
+
+.hwNodeIcon {
+  font-size: 1.05rem;
+}
+
+.hwNodeLabel {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.hwNodeValue {
+  font-size: 0.72rem;
+  color: var(--color-accent);
+  font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hintText {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+/* Parts Matrix */
+.slotTable {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.slotRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.slotLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.slotTag {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: var(--color-accent);
+  min-width: 112px;
+  white-space: nowrap;
+}
+
+.slotPartInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.slotPartTitle {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slotPartMeta {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.slotEmpty {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.slotRight {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.priceVal {
+  font-family: var(--font-mono), monospace;
+  font-weight: 700;
+  font-size: 0.84rem;
+  color: var(--color-accent);
+}
+
+.clearBtn {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  border-radius: 6px;
+  padding: 0.25rem 0.45rem;
+  cursor: pointer;
+  font-size: 0.72rem;
+}
+
+.clearBtn:hover {
+  color: var(--color-danger);
+  border-color: var(--color-danger);
+}
+
+.issuePanel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.issueErr {
+  font-size: 0.78rem;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  border-radius: 6px;
+  padding: 0.45rem 0.65rem;
+}
+
+.issueWarn {
+  font-size: 0.78rem;
+  color: #fde047;
+  background: rgba(217, 160, 0, 0.12);
+  border: 1px solid rgba(217, 160, 0, 0.35);
+  border-radius: 6px;
+  padding: 0.45rem 0.65rem;
+}
+
+/* Performance & Budget Predictor */
+.budgetChips {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.budgetChip {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: 0.2rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.budgetChipActive {
+  background: var(--color-primary);
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.fpsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+}
+
+.metricBox {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.metricTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.barTrack {
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-base);
+  overflow: hidden;
+}
+
+.barFillCyan {
+  height: 100%;
+  background: linear-gradient(90deg, #06b6d4, #38bdf8);
+  transition: width 0.25s ease;
+}
+
+.barFillGreen {
+  height: 100%;
+  background: linear-gradient(90deg, #16a34a, #4ade80);
+  transition: width 0.25s ease;
+}
+
+.barFillGold {
+  height: 100%;
+  background: linear-gradient(90deg, #b45309, #facc15);
+  transition: width 0.25s ease;
+}
+
+.barFillRed {
+  height: 100%;
+  background: linear-gradient(90deg, #b91c1c, #f87171);
+  transition: width 0.25s ease;
+}
+
+.budgetSummary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.psuHint {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+/* Modal */
+.modalOverlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 1.25rem;
+}
+
+.modalCard {
+  width: 100%;
+  max-width: 720px;
+  max-height: 82vh;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.modalHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.searchInput {
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.8rem;
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  outline: none;
+}
+
+.searchInput:focus {
+  border-color: var(--color-accent);
+}
+
+.modalList {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.pickerRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.pickerInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.pickerTitle {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.pickerMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.pickerRight {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-shrink: 0;
+}
+
+.emptyMsg {
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+}
+
+.errorBox {
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-danger);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+  font-size: 0.82rem;
+}
+
+.successBox {
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-success);
+  background: rgba(34, 197, 94, 0.12);
+  color: #86efac;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 1180px) {
+  .builderGrid {
+    grid-template-columns: 1fr;
+  }
+  .fpsGrid {
+    grid-template-columns: 1fr;
+  }
+}
