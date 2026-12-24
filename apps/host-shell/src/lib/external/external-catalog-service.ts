@@ -199,6 +199,20 @@ export async function checkExternalSourcesHealth(
         : "Not configured yet (running L1 in-memory TTL cache)",
     },
     {
+      name: "Google Gemini AI (Celeste Agent)",
+      status: configured.googleAiStudio ? "ok" : "unconfigured",
+      detail: configured.googleAiStudio
+        ? "GOOGLE_GENERATIVE_AI_API_KEY configured (ready for /api/agent/chat)"
+        : "Not configured yet — set GOOGLE_GENERATIVE_AI_API_KEY in .env.local",
+    },
+    {
+      name: "Tavily Live Benchmark Search",
+      status: configured.tavilySearch ? "ok" : "unconfigured",
+      detail: configured.tavilySearch
+        ? "TAVILY_API_KEY configured (live FPS & review citations enabled)"
+        : "Optional key not set (comparisons fall back to catalog HardwareSpecs)",
+    },
+    {
       name: "Emergency Seed Backup",
       status: "ok",
       detail: "Standby fallback ready (seed-catalog.ts)",
