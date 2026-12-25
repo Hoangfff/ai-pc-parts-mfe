@@ -1,9 +1,11 @@
 import { tool } from "ai";
 import { z } from "zod";
-import type {
-  CatalogProduct,
-  PcBuildSlotItem,
-  PcBuildSlotKey,
+import {
+  checkBuildCompatibility,
+  type CatalogProduct,
+  type CompatibilityReport,
+  type PcBuildSlotItem,
+  type PcBuildSlotKey,
 } from "@repo/core-shared";
 import {
   getProductById,
@@ -25,6 +27,28 @@ const SLOT_ENUM = z.enum([
   "case",
 ]);
 
+const SLOT_PRODUCT_IDS_SCHEMA = z.object({
+  cpu: z.string().optional(),
+  motherboard: z.string().optional(),
+  gpu: z.string().optional(),
+  ram: z.string().optional(),
+  storage: z.string().optional(),
+  psu: z.string().optional(),
+  cooler: z.string().optional(),
+  case: z.string().optional(),
+});
+
+const CATEGORY_LABELS: Record<string, string> = {
+  cpus: "🔲 CPU / Bộ vi xử lý",
+  gpus: "🎮 Card đồ họa (GPU)",
+  motherboards: "🧩 Bo mạch chủ (Mainboard)",
+  memory: "⚡ Bộ nhớ RAM",
+  storage: "💾 Ổ cứng SSD / HDD",
+  "power-supplies": "🔌 Nguồn máy tính (PSU)",
+  cooling: "❄️ Tản nhiệt CPU",
+  cases: "🖥️ Vỏ máy (Case)",
+};
+
 function toSlotItem(product: CatalogProduct): PcBuildSlotItem {
   const variety = product.varieties[0];
   return {
@@ -40,6 +64,42 @@ function toSlotItem(product: CatalogProduct): PcBuildSlotItem {
     source: product.source,
     specsDetail: product.specsDetail,
   };
+}
+
+async function resolveSlotsMap(
+  slotProductIds: Partial<Record<PcBuildSlotKey, string | undefined>>
+): Promise<{
+  slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>;
+  unresolvedIds: string[];
+  totalPrice: number;
+  compatibility: CompatibilityReport;
+}> {
+  const entries = Object.entries(slotProductIds).filter(
+    (entry): entry is [PcBuildSlotKey, string] => Boolean(entry[1])
+  );
+
+  const slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>> = {};
+  const unresolvedIds: string[] = [];
+
+  await Promise.all(
+    entries.map(async ([slot, productId]) => {
+      const product = await getProductById(productId);
+      if (product) {
+        slots[slot] = toSlotItem(product);
+      } else {
+        unresolvedIds.push(`${slot}:${productId}`);
+      }
+    })
+  );
+
+  const totalPrice = Number(
+    Object.values(slots)
+      .reduce((acc, item) => acc + (item?.price ?? 0), 0)
+      .toFixed(2)
+  );
+  const compatibility = checkBuildCompatibility(slots);
+
+  return { slots, unresolvedIds, totalPrice, compatibility };
 }
 
 export function createCelesteTools() {
@@ -64,7 +124,7 @@ export function createCelesteTools() {
         sub: z.string().optional().describe("Optional subcategory ID such as amd-ryzen, nvidia-rtx, ddr5"),
         q: z.string().optional().describe("Keyword query such as RTX 4070, Ryzen 7, AM5, 850W"),
         maxPrice: z.number().positive().optional().describe("Optional maximum price in USD"),
-        limit: z.number().int().min(1).max(12).default(6),
+        limit: z.number().int().min(1).max(12).default(5),
       }),
       execute: async ({ category, sub, q, maxPrice, limit }) => {
         const { products, usedBackup } = await listProducts({
@@ -81,6 +141,8 @@ export function createCelesteTools() {
         ).slice(0, limit);
 
         return {
+          category: category ?? "all",
+          categoryLabel: category ? (CATEGORY_LABELS[category] ?? category) : "🔍 Linh kiện PC",
           count: filtered.length,
           usedBackup,
           products: filtered.map((p) => ({
@@ -120,51 +182,66 @@ export function createCelesteTools() {
 
     proposePcBuild: tool({
       description:
-        "Assemble and persist a complete or partial custom PC build using real product IDs returned by searchExternalParts. Automatically runs the deterministic hardware compatibility & PSU wattage engine.",
+        "Assemble and persist the recommended PC build using real product IDs returned by searchExternalParts, together with a clear performance assessment and 1-2 alternative build options (cheaper/stronger) so the user can compare and switch in 1 click.",
       inputSchema: z.object({
-        name: z.string().min(2).max(80).describe("Descriptive build title"),
+        name: z.string().min(2).max(90).describe("Descriptive build title"),
         budget: z.number().positive().optional().describe("Target user budget in USD"),
-        slotProductIds: z
+        slotProductIds: SLOT_PRODUCT_IDS_SCHEMA.describe(
+          "Map of PC build slot keys to real productId strings for the primary recommended build"
+        ),
+        performanceSummary: z
           .object({
-            cpu: z.string().optional(),
-            motherboard: z.string().optional(),
-            gpu: z.string().optional(),
-            ram: z.string().optional(),
-            storage: z.string().optional(),
-            psu: z.string().optional(),
-            cooler: z.string().optional(),
-            case: z.string().optional(),
+            targetWorkload: z.string().describe("User's target game/workload e.g. 'Valorant 1080p Medium'"),
+            expectedFps: z.string().describe("Expected FPS / performance e.g. 'Valorant 1080p Medium: ~220-260 FPS (vượt xa 80 FPS)'"),
+            verdict: z.string().describe("Short verdict on value & suitability"),
+            highlights: z.array(z.string()).max(4).optional(),
           })
-          .describe("Map of PC build slot keys to real productId strings"),
+          .optional(),
+        alternatives: z
+          .array(
+            z.object({
+              tier: z.enum(["budget", "upgrade", "alternative"]),
+              name: z.string().min(2).max(80),
+              tagline: z.string().describe("Short comparison note e.g. 'Tiết kiệm hơn ~$90, vẫn đạt >150 FPS Valorant'"),
+              expectedFps: z.string().describe("Expected FPS summary for this alternative"),
+              slotProductIds: SLOT_PRODUCT_IDS_SCHEMA,
+            })
+          )
+          .max(2)
+          .optional()
+          .describe("1-2 alternative complete builds (slightly cheaper or stronger) using real productIds"),
       }),
-      execute: async ({ name, budget, slotProductIds }) => {
-        const entries = Object.entries(slotProductIds).filter(
-          (entry): entry is [PcBuildSlotKey, string] => Boolean(entry[1])
-        );
-
-        const resolvedSlots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>> = {};
-        const unresolvedIds: string[] = [];
-
-        await Promise.all(
-          entries.map(async ([slot, productId]) => {
-            const product = await getProductById(productId);
-            if (product) {
-              resolvedSlots[slot] = toSlotItem(product);
-            } else {
-              unresolvedIds.push(`${slot}:${productId}`);
-            }
-          })
-        );
+      execute: async ({ name, budget, slotProductIds, performanceSummary, alternatives }) => {
+        const primary = await resolveSlotsMap(slotProductIds);
 
         const build = await saveActiveBuild({
           name,
           budget,
-          slots: resolvedSlots,
+          slots: primary.slots,
         });
+
+        const resolvedAlternatives = alternatives
+          ? await Promise.all(
+              alternatives.map(async (alt) => {
+                const resolved = await resolveSlotsMap(alt.slotProductIds);
+                return {
+                  tier: alt.tier,
+                  name: alt.name,
+                  tagline: alt.tagline,
+                  expectedFps: alt.expectedFps,
+                  totalPrice: resolved.totalPrice,
+                  compatibility: resolved.compatibility,
+                  slots: resolved.slots,
+                };
+              })
+            )
+          : [];
 
         return {
           build,
-          unresolvedIds,
+          performanceSummary,
+          alternatives: resolvedAlternatives,
+          unresolvedIds: primary.unresolvedIds,
           action: {
             type: "LOAD_PC_BUILD" as const,
             requiresConfirmation: false,

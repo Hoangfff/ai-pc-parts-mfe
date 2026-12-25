@@ -107,7 +107,7 @@ export async function POST(request: NextRequest) {
       system,
       messages: modelMessages,
       tools: createCelesteTools(),
-      stopWhen: stepCountIs(5),
+      stopWhen: stepCountIs(10),
     });
 
     return result.toUIMessageStreamResponse({
