@@ -115,6 +115,20 @@ export async function POST(request: NextRequest) {
         "X-Celeste-Model": resolved.modelId,
         "X-Celeste-Mode": resolved.mode,
       },
+      onError: (error) => {
+        const raw = error instanceof Error ? error.message : String(error);
+        console.error(`[Celeste Agent Error][${resolved.modelId}]`, error);
+        if (raw.includes("429") || raw.includes("RESOURCE_EXHAUSTED") || raw.includes("quota")) {
+          return `Model ${resolved.modelId} đã tạm vượt hạn mức Free Tier (429). Hãy đợi 1 phút hoặc chuyển giữa Fast/Deep mode.`;
+        }
+        if (raw.includes("404") || raw.includes("NOT_FOUND") || raw.includes("no longer available")) {
+          return `Model ${resolved.modelId} không khả dụng (404). Vui lòng kiểm tra AI_DEFAULT_MODEL / AI_DEEP_MODEL trong .env.local.`;
+        }
+        if (raw.includes("401") || raw.includes("403") || raw.includes("API_KEY_INVALID")) {
+          return "API Key Google Gemini không hợp lệ hoặc thiếu quyền (401/403). Vui lòng kiểm tra GOOGLE_GENERATIVE_AI_API_KEY.";
+        }
+        return `Lỗi AI Agent (${resolved.modelId}): ${raw.slice(0, 220)}`;
+      },
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to run AI agent";
