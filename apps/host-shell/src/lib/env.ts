@@ -80,8 +80,8 @@ export function getServerEnv(): ServerEnvConfig {
     ai: {
       googleApiKey: readOptionalEnv("GOOGLE_GENERATIVE_AI_API_KEY"),
       vertexExpressApiKey: readOptionalEnv("VERTEX_EXPRESS_API_KEY"),
-      defaultModel: readEnvWithDefault("AI_DEFAULT_MODEL", "gemini-2.5-flash"),
-      deepModel: readEnvWithDefault("AI_DEEP_MODEL", "gemini-2.5-pro"),
+      defaultModel: readEnvWithDefault("AI_DEFAULT_MODEL", "gemini-3.5-flash-lite"),
+      deepModel: readEnvWithDefault("AI_DEEP_MODEL", "gemini-4-hydrogen"),
       tavilyApiKey: readOptionalEnv("TAVILY_API_KEY"),
       openrouterApiKey: readOptionalEnv("OPENROUTER_API_KEY"),
     },

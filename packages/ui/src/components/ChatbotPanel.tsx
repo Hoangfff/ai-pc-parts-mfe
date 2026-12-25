@@ -125,7 +125,7 @@ export function ChatbotPanel({
               type="button"
               className={`${styles.modeBtn} ${mode === "fast" ? styles.modeBtnActive : ""}`}
               onClick={() => setMode("fast")}
-              title="Fast mode (Flash — quota cao)"
+              title="Fast mode (Gemini 3.5 Flash Lite — quota cao)"
             >
               Fast
             </button>
@@ -133,7 +133,7 @@ export function ChatbotPanel({
               type="button"
               className={`${styles.modeBtn} ${mode === "deep" ? styles.modeBtnActive : ""}`}
               onClick={() => setMode("deep")}
-              title="Deep mode (Pro — phân tích sâu)"
+              title="Deep mode (Gemini 4 Hydrogen — phân tích sâu)"
             >
               Deep
             </button>
