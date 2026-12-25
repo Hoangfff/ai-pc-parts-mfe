@@ -13,7 +13,9 @@ import {
   PartsSearchCard,
   PerformanceCompareCard,
   PrebuiltPcCard,
+  type AlternativeBuildOption,
   type BenchmarkCompareOutput,
+  type BuildPerformanceSummary,
   type SearchPartPreview,
 } from "./AgentWidgets";
 import styles from "./ChatbotPanel.module.css";
@@ -26,16 +28,16 @@ export interface ChatbotPanelProps {
 }
 
 const DEFAULT_PROMPTS = [
-  "Tư vấn PC gaming tầm $1,200",
+  "Tư vấn PC gaming tầm 16 triệu chơi Valorant",
   "So sánh Ryzen 7 9800X3D vs Core Ultra 9",
   "Xem PC build sẵn dưới $1,500",
   "Kiểm tra tương thích & nguồn PSU",
 ];
 
 const TOOL_STATUS_LABELS: Record<string, string> = {
-  "tool-searchExternalParts": "Đang tìm linh kiện từ nguồn ngoài...",
+  "tool-searchExternalParts": "Đang tra cứu linh kiện thực tế...",
   "tool-searchPrebuiltPcs": "Đang kéo danh sách PC build sẵn...",
-  "tool-proposePcBuild": "Đang lắp ráp & kiểm tra tương thích PC...",
+  "tool-proposePcBuild": "Đang lắp ráp bộ PC & kiểm tra tương thích...",
   "tool-swapBuildPart": "Đang hoán đổi linh kiện & tính lại PSU...",
   "tool-compareProductsAndBenchmarks": "Đang so sánh thông số & kéo benchmark...",
   "tool-prepareMfeAction": "Đang chuẩn bị thao tác giao diện...",
@@ -45,6 +47,18 @@ function renderToolPart(part: Record<string, unknown>, key: string) {
   const type = String(part.type ?? "");
   const state = String(part.state ?? "");
   const output = part.output as Record<string, unknown> | undefined;
+
+  if (state === "output-error") {
+    const errMsg =
+      typeof part.errorText === "string" && part.errorText.trim()
+        ? part.errorText
+        : `Công cụ ${type.replace("tool-", "")} gặp lỗi khi thực thi.`;
+    return (
+      <div key={key} className={styles.errorBanner}>
+        ⚠ {errMsg}
+      </div>
+    );
+  }
 
   if (state !== "output-available" || !output) {
     return (
@@ -56,7 +70,14 @@ function renderToolPart(part: Record<string, unknown>, key: string) {
   }
 
   if ((type === "tool-proposePcBuild" || type === "tool-swapBuildPart") && output.build) {
-    return <BuildProposalCard key={key} build={output.build as PcBuildDraft} />;
+    return (
+      <BuildProposalCard
+        key={key}
+        build={output.build as PcBuildDraft}
+        performanceSummary={output.performanceSummary as BuildPerformanceSummary | undefined}
+        alternatives={output.alternatives as AlternativeBuildOption[] | undefined}
+      />
+    );
   }
 
   if (type === "tool-searchPrebuiltPcs" && Array.isArray(output.prebuilts)) {
@@ -64,7 +85,13 @@ function renderToolPart(part: Record<string, unknown>, key: string) {
   }
 
   if (type === "tool-searchExternalParts" && Array.isArray(output.products)) {
-    return <PartsSearchCard key={key} products={output.products as SearchPartPreview[]} />;
+    return (
+      <PartsSearchCard
+        key={key}
+        products={output.products as SearchPartPreview[]}
+        categoryLabel={typeof output.categoryLabel === "string" ? output.categoryLabel : undefined}
+      />
+    );
   }
 
   if (type === "tool-compareProductsAndBenchmarks") {
@@ -155,7 +182,7 @@ export function ChatbotPanel({
       <div className={styles.body}>
         <div className={styles.promoCard}>
           <div className={styles.promoTitle}>
-            Tư vấn cấu hình PC tương thích 100%, so sánh hiệu năng hoặc tìm PC build sẵn theo ngân sách.
+            Tư vấn trọn bộ PC tương thích 100% kèm hiệu năng FPS và phương án thay thế theo ngân sách.
           </div>
           <div className={styles.chipRow}>
             {quickPrompts.map((label) => (
@@ -174,7 +201,7 @@ export function ChatbotPanel({
 
         {messages.length === 0 && (
           <div className={styles.msgBot}>
-            Chào bạn! Mình là <strong>Celeste</strong> — trợ lý phần cứng AI của CoreForge. Hãy nhập ngân sách hoặc tựa game bạn muốn chơi để mình đề xuất cấu hình tương thích ngay nhé!
+            Chào bạn! Mình là <strong>Celeste</strong> — trợ lý phần cứng AI của CoreForge. Hãy nhập ngân sách hoặc tựa game bạn muốn chơi để mình đề xuất trọn bộ cấu hình tương thích + phương án so sánh ngay nhé!
           </div>
         )}
 
@@ -193,30 +220,56 @@ export function ChatbotPanel({
             );
           }
 
+          const rawParts = Array.isArray(msg.parts)
+            ? (msg.parts as Array<Record<string, unknown>>)
+            : [];
+
+          // If this turn proposed a full PC build, collapse intermediate searchExternalParts into 1 clean accordion
+          const hasBuildProposal = rawParts.some(
+            (p) => p.type === "tool-proposePcBuild" || p.type === "tool-swapBuildPart"
+          );
+          const searchParts = hasBuildProposal
+            ? rawParts.filter(
+                (p) => p.type === "tool-searchExternalParts" && p.state === "output-available"
+              )
+            : [];
+          const primaryParts = hasBuildProposal
+            ? rawParts.filter((p) => p.type !== "tool-searchExternalParts")
+            : rawParts;
+
           return (
             <div key={msg.id} className={styles.assistantTurn}>
-              {Array.isArray(msg.parts) &&
-                msg.parts.map((part, idx) => {
-                  const p = part as Record<string, unknown>;
-                  if (p.type === "text" && typeof p.text === "string" && p.text.trim()) {
-                    return (
-                      <div key={`${msg.id}-t-${idx}`} className={styles.msgBot}>
-                        {p.text}
-                      </div>
-                    );
-                  }
-                  if (typeof p.type === "string" && p.type.startsWith("tool-")) {
-                    return renderToolPart(p, `${msg.id}-tool-${idx}`);
-                  }
-                  return null;
-                })}
+              {searchParts.length > 0 && (
+                <details className={styles.searchTraceDetails}>
+                  <summary className={styles.searchTraceSummary}>
+                    🔍 Đã tra cứu {searchParts.length} nhóm linh kiện thực tế (bấm xem chi tiết)
+                  </summary>
+                  <div className={styles.searchTraceBody}>
+                    {searchParts.map((sp, sIdx) => renderToolPart(sp, `${msg.id}-sp-${sIdx}`))}
+                  </div>
+                </details>
+              )}
+
+              {primaryParts.map((part, idx) => {
+                if (part.type === "text" && typeof part.text === "string" && part.text.trim()) {
+                  return (
+                    <div key={`${msg.id}-t-${idx}`} className={styles.msgBot}>
+                      {part.text}
+                    </div>
+                  );
+                }
+                if (typeof part.type === "string" && part.type.startsWith("tool-")) {
+                  return renderToolPart(part, `${msg.id}-tool-${idx}`);
+                }
+                return null;
+              })}
             </div>
           );
         })}
 
         {isStreaming && (
           <div className={styles.toolStatus}>
-            <span className={styles.sparkle}>✦</span> Celeste đang suy nghĩ...
+            <span className={styles.sparkle}>✦</span> Celeste đang phân tích &amp; lắp cấu hình...
           </div>
         )}
 

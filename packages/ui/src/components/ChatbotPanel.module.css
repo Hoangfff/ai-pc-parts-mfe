@@ -179,6 +179,32 @@
   line-height: 1.4;
 }
 
+.searchTraceDetails {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
+}
+
+.searchTraceSummary {
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.searchTraceSummary:hover {
+  color: var(--color-accent);
+}
+
+.searchTraceBody {
+  margin-top: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
 .footer {
   padding: 0.75rem 1rem;
   border-top: 1px solid var(--border-subtle);

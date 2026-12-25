@@ -2,20 +2,76 @@
 
 import React, { useState } from "react";
 import {
+  dispatchAgentAction,
   executeConfirmedAgentAction,
   type AgentAction,
 } from "@repo/ai-service-facade";
-import type { PcBuildDraft, PrebuiltPc } from "@repo/core-shared";
+import {
+  saveBuildDraftApi,
+  type CompatibilityReport,
+  type PcBuildDraft,
+  type PcBuildSlotItem,
+  type PcBuildSlotKey,
+  type PrebuiltPc,
+} from "@repo/core-shared";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { navigateWithProgress } from "./NavigationProgress";
 import styles from "./AgentWidgets.module.css";
 
+const SLOT_LABELS_VI: Record<string, string> = {
+  cpu: "CPU",
+  motherboard: "Mainboard",
+  gpu: "GPU",
+  ram: "RAM",
+  storage: "SSD",
+  psu: "PSU",
+  cooler: "Tản nhiệt",
+  case: "Case",
+};
+
+const TIER_LABELS_VI: Record<string, { label: string; variant: "success" | "accent" | "primary" }> = {
+  budget: { label: "Tiết kiệm hơn", variant: "success" },
+  upgrade: { label: "Nâng cấp mạnh hơn", variant: "accent" },
+  alternative: { label: "Phương án thay thế", variant: "primary" },
+};
+
+function formatApproxVnd(usd: number): string {
+  const millions = (usd * 25000) / 1_000_000;
+  return `~${millions.toFixed(1)} triệu`;
+}
+
 /* ----------------------- 1. BuildProposalCard ----------------------- */
 
-export function BuildProposalCard({ build }: { build: PcBuildDraft }) {
+export interface BuildPerformanceSummary {
+  targetWorkload?: string;
+  expectedFps?: string;
+  verdict?: string;
+  highlights?: string[];
+}
+
+export interface AlternativeBuildOption {
+  tier: "budget" | "upgrade" | "alternative";
+  name: string;
+  tagline: string;
+  expectedFps: string;
+  totalPrice: number;
+  compatibility: CompatibilityReport;
+  slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>;
+}
+
+export function BuildProposalCard({
+  build,
+  performanceSummary,
+  alternatives,
+}: {
+  build: PcBuildDraft;
+  performanceSummary?: BuildPerformanceSummary;
+  alternatives?: AlternativeBuildOption[];
+}) {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [isAdding, setIsAdding] = useState(false);
+  const [applyingAltIdx, setApplyingAltIdx] = useState<number | null>(null);
 
   const slotEntries = Object.entries(build.slots).filter(([, v]) => Boolean(v));
   const compat = build.compatibility;
@@ -36,24 +92,65 @@ export function BuildProposalCard({ build }: { build: PcBuildDraft }) {
     }
   };
 
+  const handleApplyAlternative = async (alt: AlternativeBuildOption, idx: number) => {
+    setApplyingAltIdx(idx);
+    setStatusMsg(null);
+    try {
+      const saved = await saveBuildDraftApi({
+        name: alt.name,
+        budget: build.budget,
+        slots: alt.slots,
+      });
+      dispatchAgentAction({
+        type: "LOAD_PC_BUILD",
+        requiresConfirmation: false,
+        payload: { buildId: saved.id },
+      });
+      setStatusMsg(`Đã nạp "${alt.name}" vào PC Builder!`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Không thể áp dụng bộ cấu hình này.");
+    } finally {
+      setApplyingAltIdx(null);
+    }
+  };
+
   return (
     <div className={styles.widgetCard}>
       <div className={styles.widgetHeader}>
         <span className={styles.widgetTitle}>✦ {build.name}</span>
-        <span className={styles.priceTag}>${build.totalPrice.toFixed(2)}</span>
+        <div style={{ textAlign: "right" }}>
+          <div className={styles.priceTag}>${build.totalPrice.toFixed(2)}</div>
+          <div className={styles.vndHint}>{formatApproxVnd(build.totalPrice)}</div>
+        </div>
       </div>
 
       <div className={styles.metaLine}>
         <Badge variant={compat.compatible ? "success" : "deal"}>
-          {compat.compatible ? `✓ ${compat.scorePercent}% Tương thích` : `⚠ Lỗi tương thích (${compat.scorePercent}%)`}
+          {compat.compatible
+            ? `✓ ${compat.scorePercent}% Tương thích`
+            : `⚠ Lỗi tương thích (${compat.scorePercent}%)`}
         </Badge>
         <span>⚡ {compat.totalWattage}W (PSU ≥ {compat.recommendedPsu}W)</span>
       </div>
 
+      {performanceSummary && (performanceSummary.expectedFps || performanceSummary.verdict) && (
+        <div className={styles.perfBox}>
+          <div className={styles.perfTitle}>
+            🎮 Hiệu năng dự kiến{performanceSummary.targetWorkload ? ` (${performanceSummary.targetWorkload})` : ""}
+          </div>
+          {performanceSummary.expectedFps && (
+            <div className={styles.perfFps}>{performanceSummary.expectedFps}</div>
+          )}
+          {performanceSummary.verdict && (
+            <div className={styles.perfVerdict}>{performanceSummary.verdict}</div>
+          )}
+        </div>
+      )}
+
       <ul className={styles.slotList}>
         {slotEntries.map(([slot, item]) => (
           <li key={slot} className={styles.slotRow}>
-            <span className={styles.slotKey}>{slot}</span>
+            <span className={styles.slotKey}>{SLOT_LABELS_VI[slot] ?? slot}</span>
             <span className={styles.slotName} title={item!.title}>
               {item!.title}
             </span>
@@ -89,6 +186,54 @@ export function BuildProposalCard({ build }: { build: PcBuildDraft }) {
           {isAdding ? "Đang thêm..." : "+ Thêm cả bộ vào giỏ"}
         </Button>
       </div>
+
+      {alternatives && alternatives.length > 0 && (
+        <div className={styles.altSection}>
+          <div className={styles.altHeader}>💡 Gợi ý phương án khác để so sánh</div>
+          {alternatives.map((alt, idx) => {
+            const tierMeta = TIER_LABELS_VI[alt.tier] ?? TIER_LABELS_VI.alternative;
+            const cpuName = alt.slots.cpu?.title;
+            const gpuName = alt.slots.gpu?.title;
+            return (
+              <div key={`${alt.name}-${idx}`} className={styles.altCard}>
+                <div className={styles.itemTop}>
+                  <span className={styles.itemLink}>{alt.name}</span>
+                  <div style={{ textAlign: "right" }}>
+                    <div className={styles.priceTag}>${alt.totalPrice.toFixed(0)}</div>
+                    <div className={styles.vndHint}>{formatApproxVnd(alt.totalPrice)}</div>
+                  </div>
+                </div>
+                <div className={styles.metaLine}>
+                  <Badge variant={tierMeta.variant}>{tierMeta.label}</Badge>
+                  <Badge variant={alt.compatibility.compatible ? "success" : "deal"}>
+                    {alt.compatibility.scorePercent}% Tương thích
+                  </Badge>
+                </div>
+                <div className={styles.perfVerdict}>{alt.tagline}</div>
+                <div className={styles.perfFps}>🎮 {alt.expectedFps}</div>
+                {(cpuName || gpuName) && (
+                  <div className={styles.specSub}>
+                    {cpuName ? `CPU: ${cpuName}` : ""}
+                    {cpuName && gpuName ? " • " : ""}
+                    {gpuName ? `GPU: ${gpuName}` : ""}
+                  </div>
+                )}
+                <div className={styles.actionRow}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    pill
+                    disabled={applyingAltIdx === idx}
+                    onClick={() => void handleApplyAlternative(alt, idx)}
+                  >
+                    {applyingAltIdx === idx ? "Đang nạp..." : "Áp dụng bộ này vào PC Builder ▸"}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {statusMsg && <div className={styles.feedbackOk}>{statusMsg}</div>}
     </div>
@@ -140,7 +285,13 @@ export interface SearchPartPreview {
   specs?: string[];
 }
 
-export function PartsSearchCard({ products }: { products: SearchPartPreview[] }) {
+export function PartsSearchCard({
+  products,
+  categoryLabel,
+}: {
+  products: SearchPartPreview[];
+  categoryLabel?: string;
+}) {
   const [addedId, setAddedId] = useState<string | null>(null);
 
   if (!products || products.length === 0) return null;
@@ -148,7 +299,9 @@ export function PartsSearchCard({ products }: { products: SearchPartPreview[] })
   return (
     <div className={styles.widgetCard}>
       <div className={styles.widgetHeader}>
-        <span className={styles.widgetTitle}>🔍 Linh kiện thực tế ({products.length})</span>
+        <span className={styles.widgetTitle}>
+          {categoryLabel ?? "🔍 Linh kiện PC"} ({products.length})
+        </span>
         <Badge variant="neutral">{products[0]?.source ?? "external"}</Badge>
       </div>
 
@@ -163,6 +316,9 @@ export function PartsSearchCard({ products }: { products: SearchPartPreview[] })
             </a>
             <span className={styles.priceTag}>${p.price.toFixed(2)}</span>
           </div>
+          {p.specs && p.specs.length > 0 && (
+            <div className={styles.specSub}>{p.specs.slice(0, 2).join(" • ")}</div>
+          )}
           <div className={styles.metaLine}>
             <span>{p.brand}</span>
             {p.socket && <Badge variant="accent">{p.socket}</Badge>}
