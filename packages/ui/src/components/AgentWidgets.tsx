@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   dispatchAgentAction,
   executeConfirmedAgentAction,
+  getExecutedAction,
   type AgentAction,
+  type ExecutedActionRecord,
 } from "@repo/ai-service-facade";
 import {
   saveBuildDraftApi,
@@ -60,31 +62,67 @@ export interface AlternativeBuildOption {
   slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>;
 }
 
+export interface BuildBudgetGuardSummary {
+  budget: number;
+  originalPrice: number;
+  finalPrice: number;
+  status: "within_budget" | "auto_fitted_to_budget" | "impossible_under_budget";
+  adjustments?: string[];
+  minPossiblePrice?: number;
+}
+
 export function BuildProposalCard({
   build,
+  budgetGuard,
   performanceSummary,
   alternatives,
+  actionId,
 }: {
   build: PcBuildDraft;
+  budgetGuard?: BuildBudgetGuardSummary;
   performanceSummary?: BuildPerformanceSummary;
   alternatives?: AlternativeBuildOption[];
+  actionId?: string;
 }) {
+  const cartActionId = actionId ? `${actionId}:add-build-cart` : undefined;
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [cartAddedRecord, setCartAddedRecord] = useState<ExecutedActionRecord | null>(null);
   const [isAdding, setIsAdding] = useState(false);
   const [applyingAltIdx, setApplyingAltIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!cartActionId) return;
+    const saved = getExecutedAction(cartActionId);
+    if (saved?.ok) {
+      setCartAddedRecord(saved);
+    }
+  }, [cartActionId]);
 
   const slotEntries = Object.entries(build.slots).filter(([, v]) => Boolean(v));
   const compat = build.compatibility;
 
   const handleAddBuildToCart = async () => {
+    if (isAdding || cartAddedRecord?.ok) return;
     setIsAdding(true);
     setStatusMsg(null);
     try {
-      const res = await executeConfirmedAgentAction({
-        type: "ADD_BUILD_TO_CART",
-        payload: { buildId: build.id },
-      });
-      setStatusMsg(res.message);
+      const res = await executeConfirmedAgentAction(
+        {
+          type: "ADD_BUILD_TO_CART",
+          payload: { buildId: build.id },
+        },
+        { actionId: cartActionId }
+      );
+      if (res.ok) {
+        setCartAddedRecord({
+          ok: true,
+          message: res.message,
+          executedAt: new Date().toISOString(),
+          actionType: "ADD_BUILD_TO_CART",
+        });
+      } else {
+        setStatusMsg(res.message);
+      }
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Không thể thêm vào giỏ.");
     } finally {
@@ -131,6 +169,19 @@ export function BuildProposalCard({
             : `⚠ Lỗi tương thích (${compat.scorePercent}%)`}
         </Badge>
         <span>⚡ {compat.totalWattage}W (PSU ≥ {compat.recommendedPsu}W)</span>
+        {budgetGuard && budgetGuard.status === "within_budget" && (
+          <Badge variant="success">✓ Trong trần ${budgetGuard.budget.toFixed(0)}</Badge>
+        )}
+        {budgetGuard && budgetGuard.status === "auto_fitted_to_budget" && (
+          <Badge variant="success">
+            ✓ Tối ưu đúng trần ${budgetGuard.budget.toFixed(0)}
+          </Badge>
+        )}
+        {budgetGuard && budgetGuard.status === "impossible_under_budget" && (
+          <Badge variant="deal">
+            ⚠ Tối thiểu ${budgetGuard.finalPrice.toFixed(0)} &gt; trần ${budgetGuard.budget.toFixed(0)}
+          </Badge>
+        )}
       </div>
 
       {performanceSummary && (performanceSummary.expectedFps || performanceSummary.verdict) && (
@@ -176,16 +227,33 @@ export function BuildProposalCard({
         >
           Mở PC Builder ▸
         </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          pill
-          disabled={isAdding || slotEntries.length === 0}
-          onClick={handleAddBuildToCart}
-        >
-          {isAdding ? "Đang thêm..." : "+ Thêm cả bộ vào giỏ"}
-        </Button>
+        {cartAddedRecord?.ok ? (
+          <Button
+            variant="outline"
+            size="sm"
+            pill
+            onClick={() => navigateWithProgress("/checkout")}
+          >
+            Xem giỏ hàng ▸
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            pill
+            disabled={isAdding || slotEntries.length === 0}
+            onClick={handleAddBuildToCart}
+          >
+            {isAdding ? "Đang thêm toàn bộ vào giỏ..." : "+ Thêm cả bộ vào giỏ"}
+          </Button>
+        )}
       </div>
+
+      {cartAddedRecord?.ok && (
+        <div className={styles.confirmedBox}>
+          <span>✓ {cartAddedRecord.message}</span>
+        </div>
+      )}
 
       {alternatives && alternatives.length > 0 && (
         <div className={styles.altSection}>
@@ -425,20 +493,46 @@ export function PerformanceCompareCard({ data }: { data: BenchmarkCompareOutput 
 
 /* ------------------ 5. ActionConfirmCard (HITL) --------------------- */
 
-export function ActionConfirmCard({ action }: { action: AgentAction }) {
+export function ActionConfirmCard({
+  action,
+  actionId,
+}: {
+  action: AgentAction;
+  actionId?: string;
+}) {
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [executedRecord, setExecutedRecord] = useState<ExecutedActionRecord | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!actionId) return;
+    const saved = getExecutedAction(actionId);
+    if (saved?.ok) {
+      setExecutedRecord(saved);
+    }
+  }, [actionId]);
+
+  const isCartAction =
+    action.type === "ADD_BUILD_TO_CART" || action.type === "ADD_TO_CART";
 
   const handleConfirm = async () => {
+    if (busy || executedRecord?.ok) return;
     setBusy(true);
+    setErrorMsg(null);
     try {
-      const res = await executeConfirmedAgentAction(action);
-      setResult(res);
+      const res = await executeConfirmedAgentAction(action, { actionId });
+      if (res.ok) {
+        setExecutedRecord({
+          ok: true,
+          message: res.message,
+          executedAt: new Date().toISOString(),
+          actionType: action.type,
+        });
+      } else {
+        setErrorMsg(res.message);
+      }
     } catch (err) {
-      setResult({
-        ok: false,
-        message: err instanceof Error ? err.message : "Thực thi thất bại.",
-      });
+      setErrorMsg(err instanceof Error ? err.message : "Thực thi thất bại.");
     } finally {
       setBusy(false);
     }
@@ -448,28 +542,52 @@ export function ActionConfirmCard({ action }: { action: AgentAction }) {
     <div className={styles.widgetCard}>
       <div className={styles.widgetHeader}>
         <span className={styles.widgetTitle}>
-          {action.requiresConfirmation ? "🛡 Xác nhận thao tác" : "⚡ Thao tác nhanh"}
+          {executedRecord?.ok
+            ? "✓ Đã xác nhận thao tác"
+            : action.requiresConfirmation
+              ? "🛡 Xác nhận thao tác"
+              : "⚡ Thao tác nhanh"}
         </span>
-        <Badge variant="primary">{action.type}</Badge>
+        <Badge variant={executedRecord?.ok ? "success" : "primary"}>{action.type}</Badge>
       </div>
 
-      <div className={styles.actionRow}>
-        <Button
-          variant="accent"
-          size="sm"
-          pill
-          disabled={busy || Boolean(result?.ok)}
-          onClick={handleConfirm}
-        >
-          {busy ? "Đang thực thi..." : result?.ok ? "✓ Đã thực hiện" : action.label ?? "Xác nhận ▸"}
-        </Button>
-      </div>
-
-      {result && (
-        <div className={result.ok ? styles.feedbackOk : styles.feedbackErr}>
-          {result.message}
+      {executedRecord?.ok ? (
+        <>
+          <div className={styles.confirmedBox}>
+            <span>✓ Đã xác nhận: {executedRecord.message}</span>
+          </div>
+          {isCartAction && (
+            <div className={styles.actionRow}>
+              <Button
+                variant="outline"
+                size="sm"
+                pill
+                onClick={() => navigateWithProgress("/checkout")}
+              >
+                Xem giỏ hàng ▸
+              </Button>
+            </div>
+          )}
+        </>
+      ) : (
+        <div className={styles.actionRow}>
+          <Button
+            variant="accent"
+            size="sm"
+            pill
+            disabled={busy}
+            onClick={handleConfirm}
+          >
+            {busy
+              ? isCartAction
+                ? "Đang thêm toàn bộ vào giỏ..."
+                : "Đang thực thi..."
+              : action.label ?? "Xác nhận ▸"}
+          </Button>
         </div>
       )}
+
+      {errorMsg && <div className={styles.feedbackErr}>{errorMsg}</div>}
     </div>
   );
 }

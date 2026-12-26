@@ -15,6 +15,7 @@ import {
   PrebuiltPcCard,
   type AlternativeBuildOption,
   type BenchmarkCompareOutput,
+  type BuildBudgetGuardSummary,
   type BuildPerformanceSummary,
   type SearchPartPreview,
 } from "./AgentWidgets";
@@ -69,11 +70,18 @@ function renderToolPart(part: Record<string, unknown>, key: string) {
     );
   }
 
+  const actionId =
+    typeof part.toolCallId === "string" && part.toolCallId.trim()
+      ? part.toolCallId.trim()
+      : key;
+
   if ((type === "tool-proposePcBuild" || type === "tool-swapBuildPart") && output.build) {
     return (
       <BuildProposalCard
         key={key}
+        actionId={actionId}
         build={output.build as PcBuildDraft}
+        budgetGuard={output.budgetGuard as BuildBudgetGuardSummary | undefined}
         performanceSummary={output.performanceSummary as BuildPerformanceSummary | undefined}
         alternatives={output.alternatives as AlternativeBuildOption[] | undefined}
       />
@@ -99,7 +107,7 @@ function renderToolPart(part: Record<string, unknown>, key: string) {
   }
 
   if (type === "tool-prepareMfeAction" && output.action) {
-    return <ActionConfirmCard key={key} action={output.action as AgentAction} />;
+    return <ActionConfirmCard key={key} actionId={actionId} action={output.action as AgentAction} />;
   }
 
   return null;

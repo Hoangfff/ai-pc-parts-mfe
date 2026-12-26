@@ -1,8 +1,4 @@
-import {
-  addToCartApi,
-  fetchBuildDraft,
-  type PcBuildSlotItem,
-} from "@repo/core-shared";
+import { addBuildToCartBatchApi } from "@repo/core-shared";
 
 export type AgentActionType =
   | "ADD_TO_CART"
@@ -34,7 +30,68 @@ export interface AgentAction<T = Record<string, unknown>> {
   payload: T;
 }
 
+export interface ExecutedActionRecord {
+  ok: boolean;
+  message: string;
+  executedAt: string;
+  actionType?: AgentActionType;
+}
+
 export const AGENT_ACTION_EVENT = "coreforge:agent-action";
+export const EXECUTED_ACTIONS_STORAGE_KEY = "coreforge_executed_actions";
+const MAX_STORED_EXECUTED_ACTIONS = 120;
+
+function readExecutedActionsMap(): Record<string, ExecutedActionRecord> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(EXECUTED_ACTIONS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return {};
+    return parsed as Record<string, ExecutedActionRecord>;
+  } catch {
+    return {};
+  }
+}
+
+export function getExecutedAction(actionId?: string): ExecutedActionRecord | null {
+  if (!actionId) return null;
+  const map = readExecutedActionsMap();
+  return map[actionId] ?? null;
+}
+
+export function markActionExecuted(
+  actionId: string,
+  record: Omit<ExecutedActionRecord, "executedAt">
+): ExecutedActionRecord {
+  const entry: ExecutedActionRecord = {
+    ...record,
+    executedAt: new Date().toISOString(),
+  };
+  if (typeof window === "undefined" || !actionId) return entry;
+
+  try {
+    const map = readExecutedActionsMap();
+    map[actionId] = entry;
+
+    // Trim oldest entries if storage grows beyond cap
+    const keys = Object.keys(map);
+    if (keys.length > MAX_STORED_EXECUTED_ACTIONS) {
+      keys
+        .sort((a, b) => (map[a]?.executedAt ?? "").localeCompare(map[b]?.executedAt ?? ""))
+        .slice(0, keys.length - MAX_STORED_EXECUTED_ACTIONS)
+        .forEach((oldKey) => {
+          delete map[oldKey];
+        });
+    }
+
+    window.localStorage.setItem(EXECUTED_ACTIONS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore localStorage quota/private-mode errors
+  }
+
+  return entry;
+}
 
 export function dispatchAgentAction<T = Record<string, unknown>>(action: AgentAction<T>): void {
   if (typeof window === "undefined") return;
@@ -56,9 +113,19 @@ export function subscribeAgentAction(
 }
 
 export async function executeConfirmedAgentAction(
-  action: AgentAction
-): Promise<{ ok: boolean; message: string }> {
+  action: AgentAction,
+  options?: { actionId?: string }
+): Promise<{ ok: boolean; message: string; alreadyExecuted?: boolean }> {
+  const actionId = options?.actionId?.trim() || undefined;
   const payload = action.payload ?? {};
+
+  // Guard on client side as well if this one-shot actionId was already completed
+  if (actionId) {
+    const prior = getExecutedAction(actionId);
+    if (prior?.ok) {
+      return { ok: true, message: prior.message, alreadyExecuted: true };
+    }
+  }
 
   switch (action.type) {
     case "ADD_TO_CART": {
@@ -68,29 +135,29 @@ export async function executeConfirmedAgentAction(
       if (!productId) {
         return { ok: false, message: "Thiếu mã sản phẩm (productId)." };
       }
-      await addToCartApi({ productId, varietyId, quantity });
-      return { ok: true, message: `Đã thêm ${quantity} sản phẩm vào giỏ hàng.` };
+      const res = await addBuildToCartBatchApi({
+        actionId,
+        items: [{ productId, varietyId, quantity }],
+      });
+      const message = res.message ?? `Đã thêm ${quantity} sản phẩm vào giỏ hàng.`;
+      if (actionId) {
+        markActionExecuted(actionId, { ok: true, message, actionType: action.type });
+      }
+      return { ok: true, message, alreadyExecuted: res.alreadyExecuted };
     }
 
     case "ADD_BUILD_TO_CART": {
-      const build = await fetchBuildDraft();
-      const slotItems = Object.values(build.slots).filter(
-        (item): item is PcBuildSlotItem => Boolean(item)
-      );
-      if (slotItems.length === 0) {
-        return { ok: false, message: "Chưa có linh kiện nào trong bản nháp PC Build." };
+      const res = await addBuildToCartBatchApi({
+        actionId,
+        fromActiveBuild: true,
+      });
+      const message =
+        res.message ??
+        `Đã thêm toàn bộ ${res.addedCount ?? 0} linh kiện vào giỏ hàng.`;
+      if (actionId) {
+        markActionExecuted(actionId, { ok: true, message, actionType: action.type });
       }
-      for (const item of slotItems) {
-        await addToCartApi({
-          productId: item.productId,
-          varietyId: item.varietyId || "standard",
-          quantity: 1,
-        });
-      }
-      return {
-        ok: true,
-        message: `Đã thêm toàn bộ ${slotItems.length} linh kiện của cấu hình "${build.name}" vào giỏ hàng.`,
-      };
+      return { ok: true, message, alreadyExecuted: res.alreadyExecuted };
     }
 
     case "APPLY_SHOPPING_FILTER": {
@@ -103,7 +170,11 @@ export async function executeConfirmedAgentAction(
         const qs = search.toString();
         window.location.assign(qs ? `/shopping?${qs}` : "/shopping");
       }
-      return { ok: true, message: "Đã áp dụng bộ lọc sản phẩm." };
+      const message = "Đã áp dụng bộ lọc sản phẩm.";
+      if (actionId) {
+        markActionExecuted(actionId, { ok: true, message, actionType: action.type });
+      }
+      return { ok: true, message };
     }
 
     case "LOAD_PC_BUILD":
@@ -113,23 +184,35 @@ export async function executeConfirmedAgentAction(
     }
 
     case "CONFIRM_CHECKOUT": {
+      const message = "Đang chuyển sang trang thanh toán...";
+      if (actionId) {
+        markActionExecuted(actionId, { ok: true, message, actionType: action.type });
+      }
       if (typeof window !== "undefined") {
         window.location.assign("/checkout");
       }
-      return { ok: true, message: "Đang chuyển sang trang thanh toán..." };
+      return { ok: true, message };
     }
 
     case "NAVIGATE_ZONE": {
       const href = typeof payload.href === "string" ? payload.href : "/";
+      const message = `Đang chuyển hướng tới ${href}...`;
+      if (actionId) {
+        markActionExecuted(actionId, { ok: true, message, actionType: action.type });
+      }
       if (typeof window !== "undefined") {
         window.location.assign(href);
       }
-      return { ok: true, message: `Đang chuyển hướng tới ${href}...` };
+      return { ok: true, message };
     }
 
     default: {
       dispatchAgentAction(action);
-      return { ok: true, message: `Đã thực thi hành động ${action.type}.` };
+      const message = `Đã thực thi hành động ${action.type}.`;
+      if (actionId) {
+        markActionExecuted(actionId, { ok: true, message, actionType: action.type });
+      }
+      return { ok: true, message };
     }
   }
 }

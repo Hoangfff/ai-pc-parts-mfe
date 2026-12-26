@@ -143,6 +143,17 @@
   font-weight: 600;
 }
 
+.confirmedBox {
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 8px;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.72rem;
+  color: #6ee7b7;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
 .feedbackErr {
   font-size: 0.72rem;
   color: var(--color-danger);
