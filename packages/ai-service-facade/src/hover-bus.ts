@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { BUILD_UPDATED_EVENT, type HardwareSpecs } from "@repo/core-shared";
+import { broadcastMfeMessage, ensureMfeBridgeReplay } from "./mfe-bridge";
 
 export const PRODUCT_HOVER_EVENT = "coreforge:product-hover";
 
@@ -77,6 +78,7 @@ export function invalidateHoverInstantCache(): void {
 function emitHoverBus(detail: HoverBusEvent): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent<HoverBusEvent>(PRODUCT_HOVER_EVENT, { detail }));
+  broadcastMfeMessage("product-hover", detail);
 }
 
 export function emitProductHoverEnter(
@@ -112,6 +114,7 @@ export function emitHoverDismiss(): void {
 
 export function subscribeProductHover(handler: (event: HoverBusEvent) => void): () => void {
   if (typeof window === "undefined") return () => {};
+  ensureMfeBridgeReplay();
   const listener = (ev: Event) => {
     const custom = ev as CustomEvent<HoverBusEvent>;
     if (custom.detail) handler(custom.detail);

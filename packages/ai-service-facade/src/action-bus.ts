@@ -1,4 +1,9 @@
 import { addBuildToCartBatchApi } from "@repo/core-shared";
+import {
+  broadcastMfeMessage,
+  ensureMfeBridgeReplay,
+  requestZoneNavigation,
+} from "./mfe-bridge";
 
 export type AgentActionType =
   | "ADD_TO_CART"
@@ -96,12 +101,14 @@ export function markActionExecuted(
 export function dispatchAgentAction<T = Record<string, unknown>>(action: AgentAction<T>): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent<AgentAction<T>>(AGENT_ACTION_EVENT, { detail: action }));
+  broadcastMfeMessage("agent-action", action);
 }
 
 export function subscribeAgentAction(
   handler: (action: AgentAction) => void
 ): () => void {
   if (typeof window === "undefined") return () => {};
+  ensureMfeBridgeReplay();
   const listener = (event: Event) => {
     const custom = event as CustomEvent<AgentAction>;
     if (custom.detail) {
@@ -162,13 +169,16 @@ export async function executeConfirmedAgentAction(
 
     case "APPLY_SHOPPING_FILTER": {
       dispatchAgentAction(action);
-      if (typeof window !== "undefined" && !window.location.pathname.startsWith("/shopping")) {
+      if (typeof window !== "undefined") {
         const search = new URLSearchParams();
         if (typeof payload.category === "string") search.set("category", payload.category);
         if (typeof payload.sub === "string") search.set("sub", payload.sub);
         if (typeof payload.q === "string") search.set("q", payload.q);
         const qs = search.toString();
-        window.location.assign(qs ? `/shopping?${qs}` : "/shopping");
+        const targetHref = qs ? `/shopping?${qs}` : "/shopping";
+        if (!requestZoneNavigation(targetHref) && !window.location.pathname.startsWith("/shopping")) {
+          window.location.assign(targetHref);
+        }
       }
       const message = "Đã áp dụng bộ lọc sản phẩm.";
       if (actionId) {
@@ -188,7 +198,7 @@ export async function executeConfirmedAgentAction(
       if (actionId) {
         markActionExecuted(actionId, { ok: true, message, actionType: action.type });
       }
-      if (typeof window !== "undefined") {
+      if (typeof window !== "undefined" && !requestZoneNavigation("/checkout")) {
         window.location.assign("/checkout");
       }
       return { ok: true, message };
@@ -200,7 +210,7 @@ export async function executeConfirmedAgentAction(
       if (actionId) {
         markActionExecuted(actionId, { ok: true, message, actionType: action.type });
       }
-      if (typeof window !== "undefined") {
+      if (typeof window !== "undefined" && !requestZoneNavigation(href)) {
         window.location.assign(href);
       }
       return { ok: true, message };

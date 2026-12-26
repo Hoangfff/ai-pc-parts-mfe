@@ -16,18 +16,41 @@ import type {
 
 export const CART_UPDATED_EVENT = "coreforge:cart-updated";
 export const BUILD_UPDATED_EVENT = "coreforge:build-updated";
+const MFE_BRIDGE_CHANNEL = "coreforge-mfe-bridge";
+const API_CLIENT_SENDER_ID =
+  typeof window !== "undefined"
+    ? `api-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    : "ssr";
+
+function postBridgeUpdate(type: "cart-updated" | "build-updated", payload: unknown): void {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
+  try {
+    const ch = new BroadcastChannel(MFE_BRIDGE_CHANNEL);
+    ch.postMessage({
+      senderId: API_CLIENT_SENDER_ID,
+      type,
+      payload,
+      timestamp: Date.now(),
+    });
+    ch.close();
+  } catch {
+    // ignore BroadcastChannel restrictions
+  }
+}
 
 function notifyCartUpdated(snapshot: CartSnapshot): void {
   if (typeof window !== "undefined") {
-    window.dispatchEvent(
-      new CustomEvent(CART_UPDATED_EVENT, { detail: { totalCount: snapshot.totalCount } })
-    );
+    const detail = { totalCount: snapshot.totalCount };
+    window.dispatchEvent(new CustomEvent(CART_UPDATED_EVENT, { detail }));
+    postBridgeUpdate("cart-updated", detail);
   }
 }
 
 function notifyBuildUpdated(build: PcBuildDraft): void {
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(BUILD_UPDATED_EVENT, { detail: { build } }));
+    const detail = { build };
+    window.dispatchEvent(new CustomEvent(BUILD_UPDATED_EVENT, { detail }));
+    postBridgeUpdate("build-updated", detail);
   }
 }
 
