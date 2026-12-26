@@ -6,8 +6,17 @@ const DEFAULT_SESSION_ID = "celeste-default-session";
 
 export interface StoredAgentSession {
   id: string;
+  title?: string;
   messages: unknown[];
-  context: AgentMfeContext;
+  context: AgentMfeContext & { sessionTitle?: string };
+  updatedAt: string;
+}
+
+export interface AgentSessionSummary {
+  id: string;
+  title: string;
+  preview: string;
+  messageCount: number;
   updatedAt: string;
 }
 
@@ -22,13 +31,118 @@ function getSessionMap(): Map<string, StoredAgentSession> {
   return globalForSessions.__coreforgeAgentSessions;
 }
 
+function extractMessageText(rawMsg: unknown): string {
+  if (!rawMsg || typeof rawMsg !== "object") return "";
+  const msg = rawMsg as { content?: unknown; parts?: unknown };
+  if (typeof msg.content === "string" && msg.content.trim()) {
+    return msg.content.trim();
+  }
+  if (Array.isArray(msg.parts)) {
+    const joined = msg.parts
+      .filter(
+        (p): p is { type: "text"; text: string } =>
+          Boolean(p) &&
+          typeof p === "object" &&
+          (p as { type?: string }).type === "text" &&
+          typeof (p as { text?: unknown }).text === "string"
+      )
+      .map((p) => p.text.trim())
+      .filter(Boolean)
+      .join(" ");
+    if (joined) return joined;
+  }
+  return "";
+}
+
+function truncateText(text: string, maxLen: number): string {
+  const compact = text.replace(/\s+/g, " ").trim();
+  if (compact.length <= maxLen) return compact;
+  return `${compact.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+function deriveSessionTitle(
+  messages: unknown[],
+  context?: AgentMfeContext & { sessionTitle?: string }
+): string {
+  if (context?.sessionTitle && context.sessionTitle.trim()) {
+    return truncateText(context.sessionTitle, 52);
+  }
+  for (const raw of messages) {
+    if (raw && typeof raw === "object" && (raw as { role?: string }).role === "user") {
+      const text = extractMessageText(raw);
+      if (text) return truncateText(text, 52);
+    }
+  }
+  return "Cuộc trò chuyện mới";
+}
+
+function deriveSessionPreview(messages: unknown[]): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const text = extractMessageText(messages[i]);
+    if (text) return truncateText(text, 72);
+  }
+  return "Chưa có tin nhắn";
+}
+
+function toSummary(session: StoredAgentSession): AgentSessionSummary {
+  return {
+    id: session.id,
+    title: session.title || deriveSessionTitle(session.messages, session.context),
+    preview: deriveSessionPreview(session.messages),
+    messageCount: session.messages.length,
+    updatedAt: session.updatedAt,
+  };
+}
+
 function emptySession(sessionId: string): StoredAgentSession {
   return {
     id: sessionId,
+    title: "Cuộc trò chuyện mới",
     messages: [],
     context: {},
     updatedAt: new Date().toISOString(),
   };
+}
+
+export async function dbListAgentSessions(limit = 25): Promise<AgentSessionSummary[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return Array.from(getSessionMap().values())
+      .filter((s) => s.messages.length > 0)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, limit)
+      .map(toSummary);
+  }
+
+  const { data, error } = await supabase
+    .from("agent_sessions")
+    .select("id, messages, context, updated_at")
+    .eq("user_id", DEFAULT_USER_ID)
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+
+  if (error || !data) {
+    return Array.from(getSessionMap().values())
+      .filter((s) => s.messages.length > 0)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, limit)
+      .map(toSummary);
+  }
+
+  return data
+    .map((row) => {
+      const messages = Array.isArray(row.messages) ? row.messages : [];
+      const context = (row.context ?? {}) as AgentMfeContext & { sessionTitle?: string };
+      const updatedAt = String(row.updated_at ?? new Date().toISOString());
+      return toSummary({
+        id: String(row.id),
+        title: deriveSessionTitle(messages, context),
+        messages,
+        context,
+        updatedAt,
+      });
+    })
+    .filter((summary) => summary.messageCount > 0);
 }
 
 export async function dbGetAgentSession(
@@ -50,10 +164,13 @@ export async function dbGetAgentSession(
     return getSessionMap().get(sessionId) ?? emptySession(sessionId);
   }
 
+  const messages = Array.isArray(data.messages) ? data.messages : [];
+  const context = (data.context ?? {}) as AgentMfeContext & { sessionTitle?: string };
   return {
     id: String(data.id),
-    messages: Array.isArray(data.messages) ? data.messages : [],
-    context: (data.context ?? {}) as AgentMfeContext,
+    title: deriveSessionTitle(messages, context),
+    messages,
+    context,
     updatedAt: String(data.updated_at ?? new Date().toISOString()),
   };
 }
@@ -61,13 +178,21 @@ export async function dbGetAgentSession(
 export async function dbSaveAgentSession(params: {
   sessionId?: string;
   messages: unknown[];
-  context?: AgentMfeContext;
+  context?: AgentMfeContext & { sessionTitle?: string };
 }): Promise<StoredAgentSession> {
   const id = params.sessionId ?? DEFAULT_SESSION_ID;
+  const cappedMessages = params.messages.slice(-50); // cap stored history to latest 50 messages
+  const title = deriveSessionTitle(cappedMessages, params.context);
+  const mergedContext: AgentMfeContext & { sessionTitle?: string } = {
+    ...(params.context ?? {}),
+    sessionTitle: title,
+  };
+
   const session: StoredAgentSession = {
     id,
-    messages: params.messages.slice(-50), // cap stored history to latest 50 messages
-    context: params.context ?? {},
+    title,
+    messages: cappedMessages,
+    context: mergedContext,
     updatedAt: new Date().toISOString(),
   };
 
@@ -96,8 +221,8 @@ export async function dbSaveAgentSession(params: {
 export async function dbClearAgentSession(
   sessionId = DEFAULT_SESSION_ID
 ): Promise<StoredAgentSession> {
+  getSessionMap().delete(sessionId);
   const cleared = emptySession(sessionId);
-  getSessionMap().set(sessionId, cleared);
 
   const supabase = getSupabaseClient();
   if (supabase) {

@@ -4,6 +4,7 @@ import type { AgentMfeContext } from "../../../../lib/ai/system-prompt";
 import {
   dbClearAgentSession,
   dbGetAgentSession,
+  dbListAgentSessions,
   dbSaveAgentSession,
 } from "../../../../lib/db/agent-session-store";
 
@@ -16,7 +17,12 @@ const SaveSessionSchema = z.object({
 });
 
 export async function GET(request: NextRequest) {
-  const sessionId = request.nextUrl.searchParams.get("sessionId") ?? undefined;
+  const { searchParams } = request.nextUrl;
+  if (searchParams.get("list") === "true") {
+    const sessions = await dbListAgentSessions(25);
+    return NextResponse.json({ sessions });
+  }
+  const sessionId = searchParams.get("sessionId") ?? undefined;
   const session = await dbGetAgentSession(sessionId);
   return NextResponse.json({ session });
 }

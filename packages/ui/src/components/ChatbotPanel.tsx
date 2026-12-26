@@ -113,6 +113,21 @@ function renderToolPart(part: Record<string, unknown>, key: string) {
   return null;
 }
 
+function formatRelativeTimeVi(iso: string): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "Vừa xong";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} phút trước`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} giờ trước`;
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay === 1) return "Hôm qua";
+  if (diffDay < 7) return `${diffDay} ngày trước`;
+  return new Date(ts).toLocaleDateString("vi-VN");
+}
+
 export function ChatbotPanel({
   onClose,
   activeContext,
@@ -120,6 +135,7 @@ export function ChatbotPanel({
   quickPrompts = DEFAULT_PROMPTS,
 }: ChatbotPanelProps) {
   const [input, setInput] = useState("");
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   const mergedContext = useMemo<AgentMfeContext>(
     () => ({
@@ -130,15 +146,30 @@ export function ChatbotPanel({
   );
 
   const {
+    activeSessionId,
+    sessions,
+    isLoadingSessions,
+    refreshSessions,
+    createNewSession,
+    switchSession,
+    deleteSession,
     messages,
     isStreaming,
+    isHydratingSession,
     error,
     mode,
     setMode,
     sendPrompt,
     stop,
-    resetSession,
   } = useCelesteAgent({ context: mergedContext });
+
+  const handleToggleHistory = () => {
+    setIsHistoryOpen((open) => {
+      const next = !open;
+      if (next) void refreshSessions();
+      return next;
+    });
+  };
 
   const handleSend = (text: string) => {
     const trimmed = text.trim();
@@ -175,9 +206,21 @@ export function ChatbotPanel({
           </div>
           <button
             type="button"
+            className={`${styles.headerBtn} ${isHistoryOpen ? styles.headerBtnActive : ""}`}
+            onClick={handleToggleHistory}
+            title="Lịch sử các cuộc trò chuyện"
+            aria-expanded={isHistoryOpen}
+          >
+            🕒
+          </button>
+          <button
+            type="button"
             className={styles.headerBtn}
-            onClick={() => void resetSession()}
-            title="New chat"
+            onClick={() => {
+              createNewSession();
+              setIsHistoryOpen(false);
+            }}
+            title="Cuộc trò chuyện mới (giữ lại lịch sử cũ)"
           >
             ✎
           </button>
@@ -187,7 +230,79 @@ export function ChatbotPanel({
         </div>
       </div>
 
+      {isHistoryOpen && (
+        <div className={styles.historyDrawer} role="region" aria-label="Chat history">
+          <div className={styles.historyHeader}>
+            <span className={styles.historyTitle}>Lịch sử trò chuyện ({sessions.length})</span>
+            <button
+              type="button"
+              className={styles.newChatPill}
+              onClick={() => {
+                createNewSession();
+                setIsHistoryOpen(false);
+              }}
+            >
+              + Chat mới
+            </button>
+          </div>
+
+          {isLoadingSessions && sessions.length === 0 ? (
+            <div className={styles.historyEmpty}>Đang tải danh sách cuộc trò chuyện...</div>
+          ) : sessions.length === 0 ? (
+            <div className={styles.historyEmpty}>
+              Chưa có lịch sử nào. Gửi tin nhắn đầu tiên để tự động lưu cuộc trò chuyện!
+            </div>
+          ) : (
+            <ul className={styles.historyList}>
+              {sessions.map((item) => {
+                const isActive = item.id === activeSessionId;
+                return (
+                  <li
+                    key={item.id}
+                    className={`${styles.historyItem} ${isActive ? styles.historyItemActive : ""}`}
+                  >
+                    <button
+                      type="button"
+                      className={styles.historySelectBtn}
+                      onClick={() => {
+                        switchSession(item.id);
+                        setIsHistoryOpen(false);
+                      }}
+                    >
+                      <div className={styles.historyItemTitle}>{item.title}</div>
+                      <div className={styles.historyItemMeta}>
+                        <span>{item.messageCount} tin nhắn</span>
+                        <span>•</span>
+                        <span>{formatRelativeTimeVi(item.updatedAt)}</span>
+                        {isActive && <span className={styles.activeTag}>Đang mở</span>}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.historyDeleteBtn}
+                      title="Xóa cuộc trò chuyện này"
+                      aria-label={`Xóa ${item.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void deleteSession(item.id);
+                      }}
+                    >
+                      🗑
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+
       <div className={styles.body}>
+        {isHydratingSession && messages.length === 0 && (
+          <div className={styles.toolStatus}>
+            <span className={styles.sparkle}>✦</span> Đang tải cuộc trò chuyện...
+          </div>
+        )}
         <div className={styles.promoCard}>
           <div className={styles.promoTitle}>
             Tư vấn trọn bộ PC tương thích 100% kèm hiệu năng FPS và phương án thay thế theo ngân sách.

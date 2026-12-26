@@ -53,6 +53,140 @@
   background: rgba(255, 255, 255, 0.06);
 }
 
+.headerBtnActive {
+  color: var(--color-accent);
+  background: rgba(217, 160, 0, 0.16);
+}
+
+.historyDrawer {
+  background: #140909;
+  border-bottom: 1px solid rgba(217, 160, 0, 0.28);
+  padding: 0.65rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.historyHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.historyTitle {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.newChatPill {
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  border: none;
+  border-radius: var(--radius-pill);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.2rem 0.6rem;
+  cursor: pointer;
+}
+
+.newChatPill:hover {
+  background: var(--color-accent-hover);
+}
+
+.historyEmpty {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  padding: 0.35rem 0;
+  line-height: 1.4;
+}
+
+.historyList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.historyItem {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 0.35rem 0.45rem;
+  transition: border-color 0.15s ease;
+}
+
+.historyItem:hover {
+  border-color: rgba(217, 160, 0, 0.45);
+}
+
+.historyItemActive {
+  border-color: var(--color-accent);
+  background: rgba(217, 160, 0, 0.08);
+}
+
+.historySelectBtn {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.historyItemTitle {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.historyItemMeta {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.66rem;
+  color: var(--text-muted);
+}
+
+.activeTag {
+  color: var(--color-accent);
+  font-weight: 700;
+  margin-left: auto;
+}
+
+.historyDeleteBtn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.78rem;
+  padding: 0.2rem 0.3rem;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.historyDeleteBtn:hover {
+  color: var(--color-danger);
+  background: rgba(239, 68, 68, 0.14);
+}
+
 .body {
   flex: 1;
   overflow-y: auto;
