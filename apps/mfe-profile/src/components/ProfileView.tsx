@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Badge, Button, ChatbotPanel, SiteHeader } from "@repo/ui";
+import { Badge, Button, ChatbotPanel, SiteHeader, useEmbeddedZoneSync } from "@repo/ui";
 import { useProfileData } from "../hooks/useProfileData";
 import styles from "./Profile.module.css";
 
@@ -10,15 +10,22 @@ export function ProfileView() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isChatOpen, setIsChatOpen] = useState(true);
 
+  const isEmbedded = useEmbeddedZoneSync({
+    currentZone: "profile",
+    pathname: "/profile",
+  });
+
   return (
     <div className={styles.shell}>
-      <SiteHeader
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchTag="Account"
-        isChatOpen={isChatOpen}
-        onToggleChat={() => setIsChatOpen((o) => !o)}
-      />
+      {!isEmbedded && (
+        <SiteHeader
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchTag="Account"
+          isChatOpen={isChatOpen}
+          onToggleChat={() => setIsChatOpen((o) => !o)}
+        />
+      )}
 
       <div className={styles.workspace}>
         <main className={styles.mainContent}>
@@ -135,7 +142,7 @@ export function ProfileView() {
           </section>
         </main>
 
-        {isChatOpen && (
+        {!isEmbedded && isChatOpen && (
           <ChatbotPanel
             onClose={() => setIsChatOpen(false)}
             activeContext={`Account: ${profile.name}`}

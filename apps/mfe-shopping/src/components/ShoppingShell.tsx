@@ -4,7 +4,12 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { subscribeAgentAction, type HoverProductPayload } from "@repo/ai-service-facade";
-import { ChatbotPanel, SiteHeader, startNavigationProgress } from "@repo/ui";
+import {
+  ChatbotPanel,
+  SiteHeader,
+  startNavigationProgress,
+  useEmbeddedZoneSync,
+} from "@repo/ui";
 import type { CatalogProduct } from "@repo/core-shared";
 import { useShoppingCatalog } from "../hooks/useShoppingCatalog";
 import { FilterSidebar } from "./FilterSidebar";
@@ -138,6 +143,13 @@ export function ShoppingShell() {
   const activeChips = [...selectedBrands, ...selectedSockets];
   const headingTitle = activeSubcategory?.label ?? activeCategory?.title ?? "All PC Components";
 
+  const isEmbedded = useEmbeddedZoneSync({
+    currentZone: "shopping",
+    pathname: "/shopping",
+    activeCategory: activeCategory?.title ?? categoryParam,
+    activeSubcategory: activeSubcategory?.label ?? subParam,
+  });
+
   const hoverPayloads = useMemo<HoverProductPayload[]>(
     () =>
       filteredProducts.map((p) => ({
@@ -161,14 +173,16 @@ export function ShoppingShell() {
 
   return (
     <div className={styles.shell}>
-      <SiteHeader
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        onSearchSubmit={(val) => setSearchQuery(val)}
-        searchTag={activeCategory?.title.split(" ")[0] ?? "Parts"}
-        isChatOpen={isChatOpen}
-        onToggleChat={() => setIsChatOpen((o) => !o)}
-      />
+      {!isEmbedded && (
+        <SiteHeader
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onSearchSubmit={(val) => setSearchQuery(val)}
+          searchTag={activeCategory?.title.split(" ")[0] ?? "Parts"}
+          isChatOpen={isChatOpen}
+          onToggleChat={() => setIsChatOpen((o) => !o)}
+        />
+      )}
 
       <div className={styles.workspace}>
         <main className={styles.mainContent}>
@@ -364,7 +378,7 @@ export function ShoppingShell() {
           </div>
         </main>
 
-        {isChatOpen && (
+        {!isEmbedded && isChatOpen && (
           <ChatbotPanel
             onClose={() => setIsChatOpen(false)}
             activeContext={headingTitle}

@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { calculateOrderTotals, PROMO_CODE_FORGE10 } from "@repo/core-shared";
-import { Badge, Button, ChatbotPanel, SiteHeader } from "@repo/ui";
+import { Badge, Button, ChatbotPanel, SiteHeader, useEmbeddedZoneSync } from "@repo/ui";
 import { useCartCheckout } from "../hooks/useCartCheckout";
 import styles from "./CheckoutShell.module.css";
 
@@ -46,16 +46,24 @@ export function CheckoutShell() {
     }
   };
 
+  const isEmbedded = useEmbeddedZoneSync({
+    currentZone: "checkout",
+    pathname: "/checkout",
+    cartCount: totalItems,
+  });
+
   return (
     <div className={styles.shell}>
-      <SiteHeader
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchTag="Cart"
-        cartCount={totalItems}
-        isChatOpen={isChatOpen}
-        onToggleChat={() => setIsChatOpen((o) => !o)}
-      />
+      {!isEmbedded && (
+        <SiteHeader
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchTag="Cart"
+          cartCount={totalItems}
+          isChatOpen={isChatOpen}
+          onToggleChat={() => setIsChatOpen((o) => !o)}
+        />
+      )}
 
       <div className={styles.workspace}>
         <main className={styles.mainContent}>
@@ -412,7 +420,7 @@ export function CheckoutShell() {
           )}
         </main>
 
-        {isChatOpen && (
+        {!isEmbedded && isChatOpen && (
           <ChatbotPanel
             onClose={() => setIsChatOpen(false)}
             activeContext={`Cart (${totalItems} items, $${grandTotal.toFixed(2)})`}

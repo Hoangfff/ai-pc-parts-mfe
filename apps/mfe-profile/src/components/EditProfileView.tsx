@@ -1,7 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Button, ChatbotPanel, SiteHeader, navigateWithProgress } from "@repo/ui";
+import {
+  Button,
+  ChatbotPanel,
+  SiteHeader,
+  navigateWithProgress,
+  useEmbeddedZoneSync,
+} from "@repo/ui";
 import {
   INITIAL_PROFILE_SEED,
   fetchProfile,
@@ -52,15 +58,22 @@ export function EditProfileView() {
     }
   };
 
+  const isEmbedded = useEmbeddedZoneSync({
+    currentZone: "profile",
+    pathname: "/profile/edit",
+  });
+
   return (
     <div className={styles.shell}>
-      <SiteHeader
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchTag="Account"
-        isChatOpen={isChatOpen}
-        onToggleChat={() => setIsChatOpen((o) => !o)}
-      />
+      {!isEmbedded && (
+        <SiteHeader
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchTag="Account"
+          isChatOpen={isChatOpen}
+          onToggleChat={() => setIsChatOpen((o) => !o)}
+        />
+      )}
 
       <div className={styles.workspace}>
         <main className={styles.mainContent}>
@@ -205,7 +218,7 @@ export function EditProfileView() {
           </form>
         </main>
 
-        {isChatOpen && (
+        {!isEmbedded && isChatOpen && (
           <ChatbotPanel
             onClose={() => setIsChatOpen(false)}
             activeContext="Editing Profile & Payment"

@@ -2,7 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ChatbotPanel, SiteHeader, startNavigationProgress } from "@repo/ui";
+import {
+  ChatbotPanel,
+  SiteHeader,
+  startNavigationProgress,
+  useEmbeddedZoneSync,
+} from "@repo/ui";
 import {
   CATEGORIES_SEED,
   SUBCATEGORIES_SEED,
@@ -60,15 +65,26 @@ export function ProductDetailPageShell({ productId }: ProductDetailPageShellProp
     : "/";
   const backLabel = subMeta?.label ?? categoryMeta?.title ?? "Catalog";
 
+  const isEmbedded = useEmbeddedZoneSync({
+    currentZone: "shopping",
+    pathname: `/shopping/products/${productId}`,
+    activeCategory: categoryMeta?.title,
+    activeSubcategory: subMeta?.label,
+    viewedProductId: product?.id ?? productId,
+    viewedProductTitle: product?.title,
+  });
+
   return (
     <div className={styles.shell}>
-      <SiteHeader
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchTag={categoryMeta?.title.split(" ")[0] ?? "Parts"}
-        isChatOpen={isChatOpen}
-        onToggleChat={() => setIsChatOpen((o) => !o)}
-      />
+      {!isEmbedded && (
+        <SiteHeader
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchTag={categoryMeta?.title.split(" ")[0] ?? "Parts"}
+          isChatOpen={isChatOpen}
+          onToggleChat={() => setIsChatOpen((o) => !o)}
+        />
+      )}
 
       <div className={styles.workspace}>
         <main className={styles.mainContent}>
@@ -119,7 +135,7 @@ export function ProductDetailPageShell({ productId }: ProductDetailPageShellProp
           )}
         </main>
 
-        {isChatOpen && (
+        {!isEmbedded && isChatOpen && (
           <ChatbotPanel
             onClose={() => setIsChatOpen(false)}
             activeContext={product?.title}

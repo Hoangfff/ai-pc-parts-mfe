@@ -2,7 +2,14 @@
 
 import React, { useMemo, useState } from "react";
 import type { PcBuildDraft, PcBuildSlotKey } from "@repo/core-shared";
-import { Badge, Button, ChatbotPanel, SiteHeader, navigateWithProgress } from "@repo/ui";
+import {
+  Badge,
+  Button,
+  ChatbotPanel,
+  SiteHeader,
+  navigateWithProgress,
+  useEmbeddedZoneSync,
+} from "@repo/ui";
 import { usePcBuilder } from "../hooks/usePcBuilder";
 import { PartPickerModal } from "./PartPickerModal";
 import styles from "./BuilderShell.module.css";
@@ -65,15 +72,22 @@ export function BuilderShell() {
     void updateBudget(amount);
   };
 
+  const isEmbedded = useEmbeddedZoneSync({
+    currentZone: "builder",
+    pathname: "/builder",
+  });
+
   return (
     <div className={styles.shell}>
-      <SiteHeader
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchTag="Builder"
-        isChatOpen={isChatOpen}
-        onToggleChat={() => setIsChatOpen((o) => !o)}
-      />
+      {!isEmbedded && (
+        <SiteHeader
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchTag="Builder"
+          isChatOpen={isChatOpen}
+          onToggleChat={() => setIsChatOpen((o) => !o)}
+        />
+      )}
 
       <div className={styles.workspace}>
         <main className={styles.mainContent}>
@@ -322,7 +336,7 @@ export function BuilderShell() {
           </div>
         </main>
 
-        {isChatOpen && (
+        {!isEmbedded && isChatOpen && (
           <ChatbotPanel
             onClose={() => setIsChatOpen(false)}
             mfeContext={{
