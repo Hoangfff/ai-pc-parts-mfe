@@ -1,6 +1,11 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  emitProductHoverEnter,
+  emitProductHoverLeave,
+  type HoverProductPayload,
+} from "@repo/ai-service-facade";
 import {
   fetchProducts,
   type CatalogProduct,
@@ -57,11 +62,43 @@ export function PartPickerModal({ slot, onSelect, onClose }: PartPickerModalProp
         });
     }, 180);
 
-    return () => {
+    const hoverPayloads = useMemo<HoverProductPayload[]>(
+    () =>
+      products.map((item) => ({
+        id: item.id,
+        title: item.title,
+        brand: item.brand,
+        categoryId: item.categoryId,
+        price: item.price,
+        socket: item.socket,
+        specs: item.specs.slice(0, 4),
+        specsDetail: item.specsDetail,
+        visibleOnScreen: [item.brand, item.specsDetail?.socket ?? "", `$${item.price.toFixed(2)}`].filter(Boolean),
+      })),
+    [products]
+  );
+
+  return () => {
       cancelled = true;
       clearTimeout(timer);
     };
   }, [meta.categoryId, query]);
+
+  const hoverPayloads = useMemo<HoverProductPayload[]>(
+    () =>
+      products.map((item) => ({
+        id: item.id,
+        title: item.title,
+        brand: item.brand,
+        categoryId: item.categoryId,
+        price: item.price,
+        socket: item.socket,
+        specs: item.specs.slice(0, 4),
+        specsDetail: item.specsDetail,
+        visibleOnScreen: [item.brand, item.specsDetail?.socket ?? "", `$${item.price.toFixed(2)}`].filter(Boolean),
+      })),
+    [products]
+  );
 
   return (
     <div className={styles.modalOverlay} role="dialog" aria-modal="true" aria-label={`Pick ${meta.title}`}>
@@ -93,8 +130,16 @@ export function PartPickerModal({ slot, onSelect, onClose }: PartPickerModalProp
           ) : products.length === 0 ? (
             <div className={styles.emptyMsg}>Không tìm thấy linh kiện phù hợp.</div>
           ) : (
-            products.map((item) => (
-              <div key={item.id} className={styles.pickerRow}>
+            products.map((item, idx) => {
+              const windowStart = Math.max(0, idx - 2);
+              const batchSiblings = hoverPayloads.slice(windowStart, windowStart + 8);
+              return (
+              <div
+                key={item.id}
+                className={styles.pickerRow}
+                onMouseEnter={() => emitProductHoverEnter(hoverPayloads[idx], batchSiblings)}
+                onMouseLeave={() => emitProductHoverLeave(item.id)}
+              >
                 <div className={styles.pickerInfo}>
                   <div className={styles.pickerTitle}>{item.title}</div>
                   <div className={styles.pickerMeta}>
@@ -113,7 +158,8 @@ export function PartPickerModal({ slot, onSelect, onClose }: PartPickerModalProp
                   </Button>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>

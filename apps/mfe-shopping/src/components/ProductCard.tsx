@@ -1,6 +1,11 @@
 "use client";
 
 import React from "react";
+import {
+  emitProductHoverEnter,
+  emitProductHoverLeave,
+  type HoverProductPayload,
+} from "@repo/ai-service-facade";
 import { Badge, Button, StarRating } from "@repo/ui";
 import type { CatalogProduct } from "@repo/core-shared";
 import styles from "./ProductCard.module.css";
@@ -9,15 +14,39 @@ interface ProductCardProps {
   product: CatalogProduct;
   viewMode: "list" | "grid";
   onOpenProduct: (product: CatalogProduct) => void;
+  batchSiblings?: HoverProductPayload[];
 }
 
-export function ProductCard({ product, viewMode, onOpenProduct }: ProductCardProps) {
+function toHoverPayload(p: CatalogProduct): HoverProductPayload {
+  return {
+    id: p.id,
+    title: p.title,
+    brand: p.brand,
+    categoryId: p.categoryId,
+    price: p.price,
+    socket: p.socket,
+    specs: p.specs.slice(0, 4),
+    specsDetail: p.specsDetail,
+    visibleOnScreen: [...p.specs.slice(0, 3), `Model #: ${p.modelNumber}`, `$${p.price.toFixed(2)}`],
+  };
+}
+
+export function ProductCard({
+  product,
+  viewMode,
+  onOpenProduct,
+  batchSiblings,
+}: ProductCardProps) {
   const lowestPrice = Math.min(product.price, ...product.varieties.map((v) => v.price));
   const whole = Math.floor(lowestPrice);
   const cents = (lowestPrice % 1).toFixed(2).substring(2);
 
   return (
-    <article className={viewMode === "list" ? styles.cardList : styles.cardGrid}>
+    <article
+      className={viewMode === "list" ? styles.cardList : styles.cardGrid}
+      onMouseEnter={() => emitProductHoverEnter(toHoverPayload(product), batchSiblings)}
+      onMouseLeave={() => emitProductHoverLeave(product.id)}
+    >
       <div className={styles.imageBox} onClick={() => onOpenProduct(product)}>
         <div className={styles.cpuChip}>
           <span>{product.brand.toUpperCase()}</span>

@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { subscribeAgentAction } from "@repo/ai-service-facade";
+import { subscribeAgentAction, type HoverProductPayload } from "@repo/ai-service-facade";
 import { ChatbotPanel, SiteHeader, startNavigationProgress } from "@repo/ui";
 import type { CatalogProduct } from "@repo/core-shared";
 import { useShoppingCatalog } from "../hooks/useShoppingCatalog";
@@ -137,6 +137,22 @@ export function ShoppingShell() {
 
   const activeChips = [...selectedBrands, ...selectedSockets];
   const headingTitle = activeSubcategory?.label ?? activeCategory?.title ?? "All PC Components";
+
+  const hoverPayloads = useMemo<HoverProductPayload[]>(
+    () =>
+      filteredProducts.map((p) => ({
+        id: p.id,
+        title: p.title,
+        brand: p.brand,
+        categoryId: p.categoryId,
+        price: p.price,
+        socket: p.socket,
+        specs: p.specs.slice(0, 4),
+        specsDetail: p.specsDetail,
+        visibleOnScreen: [...p.specs.slice(0, 3), `Model #: ${p.modelNumber}`, `$${p.price.toFixed(2)}`],
+      })),
+    [filteredProducts]
+  );
 
   const handleOpenProduct = (product: CatalogProduct) => {
     startNavigationProgress();
@@ -329,14 +345,19 @@ export function ShoppingShell() {
                 </div>
               ) : (
                 <div className={viewMode === "list" ? styles.listStack : styles.gridStack}>
-                  {filteredProducts.map((product) => (
-                    <ProductCard
-                      key={product.id}
-                      product={product}
-                      viewMode={viewMode}
-                      onOpenProduct={handleOpenProduct}
-                    />
-                  ))}
+                  {filteredProducts.map((product, idx) => {
+                    const windowStart = Math.max(0, idx - 2);
+                    const batchSiblings = hoverPayloads.slice(windowStart, windowStart + 8);
+                    return (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        viewMode={viewMode}
+                        onOpenProduct={handleOpenProduct}
+                        batchSiblings={batchSiblings}
+                      />
+                    );
+                  })}
                 </div>
               )}
             </section>
