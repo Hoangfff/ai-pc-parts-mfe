@@ -64,7 +64,7 @@ create table if not exists public.pc_builds (
 
 create index if not exists idx_pc_builds_user_active on public.pc_builds (user_id, is_active);
 
--- 5. AI Agent Chat Sessions (Phase 004 / 005)
+-- 5. AI Agent Chat Sessions (Phase 004 / 005 / 010)
 create table if not exists public.agent_sessions (
   id text primary key,
   user_id text not null default 'default-user',
@@ -75,12 +75,20 @@ create table if not exists public.agent_sessions (
 
 create index if not exists idx_agent_sessions_user_updated on public.agent_sessions (user_id, updated_at desc);
 
--- 6. Explicit grants for Supabase server-side service_role (required when auto-grant is disabled)
+-- 6. Persistent AI Hover Product Insights Cache (Phase 011 - TTL 7 days)
+create table if not exists public.product_ai_insights (
+  product_id text primary key,
+  insight jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+-- 7. Explicit grants for Supabase server-side service_role (required when auto-grant is disabled)
 grant usage on schema public to service_role;
 grant all on table
   public.user_profiles,
   public.cart_items,
   public.orders,
   public.pc_builds,
-  public.agent_sessions
+  public.agent_sessions,
+  public.product_ai_insights
 to service_role;
