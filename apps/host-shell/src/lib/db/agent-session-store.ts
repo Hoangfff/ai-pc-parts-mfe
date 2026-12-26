@@ -94,6 +94,30 @@ function toSummary(session: StoredAgentSession): AgentSessionSummary {
   };
 }
 
+export function extractProposedBuildNames(messages: unknown[]): string[] {
+  const names = new Set<string>();
+  for (const raw of messages) {
+    if (!raw || typeof raw !== "object") continue;
+    const parts = (raw as { parts?: unknown }).parts;
+    if (!Array.isArray(parts)) continue;
+    for (const part of parts) {
+      if (!part || typeof part !== "object") continue;
+      const p = part as {
+        type?: string;
+        output?: { build?: { name?: unknown } };
+      };
+      if (
+        (p.type === "tool-proposePcBuild" || p.type === "tool-swapBuildPart") &&
+        typeof p.output?.build?.name === "string" &&
+        p.output.build.name.trim()
+      ) {
+        names.add(p.output.build.name.trim());
+      }
+    }
+  }
+  return Array.from(names);
+}
+
 function emptySession(sessionId: string): StoredAgentSession {
   return {
     id: sessionId,

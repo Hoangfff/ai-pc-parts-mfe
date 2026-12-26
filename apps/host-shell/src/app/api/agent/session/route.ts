@@ -6,7 +6,9 @@ import {
   dbGetAgentSession,
   dbListAgentSessions,
   dbSaveAgentSession,
+  extractProposedBuildNames,
 } from "../../../../lib/db/agent-session-store";
+import { clearActiveBuild, getActiveBuild } from "../../../../lib/server-store";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +54,30 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   const sessionId = request.nextUrl.searchParams.get("sessionId") ?? undefined;
+
+  const [existingSession, activeBuild] = await Promise.all([
+    dbGetAgentSession(sessionId).catch(() => null),
+    getActiveBuild().catch(() => null),
+  ]);
+
   const session = await dbClearAgentSession(sessionId);
-  return NextResponse.json({ session });
+  const remainingSessions = await dbListAgentSessions(5).catch(() => []);
+
+  let clearedActiveBuild = false;
+  if (activeBuild && activeBuild.compatibility.filledSlots > 0) {
+    const proposedNames = existingSession
+      ? extractProposedBuildNames(existingSession.messages)
+      : [];
+    const buildBelongsToDeletedSession = proposedNames.some(
+      (n) => n.toLowerCase() === activeBuild.name.trim().toLowerCase()
+    );
+    const allSessionsDeleted = remainingSessions.length === 0;
+
+    if (buildBelongsToDeletedSession || allSessionsDeleted) {
+      await clearActiveBuild().catch(() => {});
+      clearedActiveBuild = true;
+    }
+  }
+
+  return NextResponse.json({ session, clearedActiveBuild });
 }

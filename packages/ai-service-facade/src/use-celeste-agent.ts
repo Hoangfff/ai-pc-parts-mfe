@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
+import { BUILD_UPDATED_EVENT } from "@repo/core-shared";
 import {
   dispatchAgentAction,
   type AgentMfeContext,
@@ -287,9 +288,20 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
   const deleteSession = useCallback(
     async (targetSessionId: string) => {
       if (!targetSessionId) return;
-      await fetch(`/api/agent/session?sessionId=${encodeURIComponent(targetSessionId)}`, {
-        method: "DELETE",
-      }).catch(() => {});
+      try {
+        const res = await fetch(
+          `/api/agent/session?sessionId=${encodeURIComponent(targetSessionId)}`,
+          { method: "DELETE" }
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { clearedActiveBuild?: boolean };
+          if (data?.clearedActiveBuild && typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent(BUILD_UPDATED_EVENT, { detail: {} }));
+          }
+        }
+      } catch {
+        // ignore network errors
+      }
 
       const remaining = sessions.filter((s) => s.id !== targetSessionId);
       setSessions(remaining);
