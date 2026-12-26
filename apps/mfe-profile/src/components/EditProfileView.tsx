@@ -16,7 +16,7 @@ import {
 } from "@repo/core-shared";
 import styles from "./Profile.module.css";
 
-export function EditProfileView() {
+export function EditProfileView({ initialEmbedded = false }: { initialEmbedded?: boolean } = {}) {
   const [form, setForm] = useState<UserProfileData>(INITIAL_PROFILE_SEED);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -58,10 +58,13 @@ export function EditProfileView() {
     }
   };
 
-  const isEmbedded = useEmbeddedZoneSync({
-    currentZone: "profile",
-    pathname: "/profile/edit",
-  });
+  const isEmbedded = useEmbeddedZoneSync(
+    {
+      currentZone: "profile",
+      pathname: "/profile/edit",
+    },
+    initialEmbedded
+  );
 
   return (
     <div className={styles.shell}>

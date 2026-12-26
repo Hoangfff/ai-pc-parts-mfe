@@ -40,7 +40,7 @@ function estimateGameFps(build: PcBuildDraft | null) {
   };
 }
 
-export function BuilderShell() {
+export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: boolean } = {}) {
   const {
     build,
     isLoading,
@@ -72,10 +72,13 @@ export function BuilderShell() {
     void updateBudget(amount);
   };
 
-  const isEmbedded = useEmbeddedZoneSync({
-    currentZone: "builder",
-    pathname: "/builder",
-  });
+  const isEmbedded = useEmbeddedZoneSync(
+    {
+      currentZone: "builder",
+      pathname: "/builder",
+    },
+    initialEmbedded
+  );
 
   return (
     <div className={styles.shell}>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  AUTH_UPDATED_EVENT,
   CART_UPDATED_EVENT,
   fetchCart,
   placeOrderApi,
@@ -38,7 +39,11 @@ export function useCartCheckout() {
       void reloadCart(false);
     };
     window.addEventListener(CART_UPDATED_EVENT, onCartUpdated);
-    return () => window.removeEventListener(CART_UPDATED_EVENT, onCartUpdated);
+    window.addEventListener(AUTH_UPDATED_EVENT, onCartUpdated);
+    return () => {
+      window.removeEventListener(CART_UPDATED_EVENT, onCartUpdated);
+      window.removeEventListener(AUTH_UPDATED_EVENT, onCartUpdated);
+    };
   }, [reloadCart]);
 
   const changeQuantity = useCallback(async (lineId: string, nextQty: number) => {

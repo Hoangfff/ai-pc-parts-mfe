@@ -20,24 +20,27 @@ function getZonePrefix(pathname: string): string {
  * Returns true when this MFE page is running inside the Persistent App Shell iframe (`?embed=1` or `window.self !== window.top`),
  * allowing each MFE to hide its own duplicate SiteHeader & ChatbotPanel while staying 100% functional standalone.
  */
-export function useIsEmbeddedInShell(): boolean {
-  const [embedded, setEmbedded] = useState<boolean>(false);
+export function useIsEmbeddedInShell(initialEmbedded = false): boolean {
+  const [embedded, setEmbedded] = useState<boolean>(initialEmbedded);
 
   useEffect(() => {
-    setEmbedded(isEmbeddedInShell());
-  }, []);
+    setEmbedded(initialEmbedded || isEmbeddedInShell());
+  }, [initialEmbedded]);
 
   return embedded;
 }
 
 /**
  * Wires an embedded MFE zone into the Persistent App Shell via BroadcastChannel:
- * 1. Replays incoming cross-MFE events (agent-action, cart-updated, build-updated) into local window events.
+ * 1. Replays incoming cross-MFE events (agent-action, cart-updated, build-updated, auth-updated) into local window events.
  * 2. Publishes the active MFE's context (`AgentMfeContext`) up to the Persistent AI Agent (`Ask Celeste`).
  * 3. Intercepts cross-zone `<a href="...">` clicks so the outer Persistent Shell switches zones without reloading AI.
  */
-export function useEmbeddedZoneSync(context: AgentMfeContext): boolean {
-  const embedded = useIsEmbeddedInShell();
+export function useEmbeddedZoneSync(
+  context: AgentMfeContext,
+  initialEmbedded = false
+): boolean {
+  const embedded = useIsEmbeddedInShell(initialEmbedded);
 
   useEffect(() => {
     ensureMfeBridgeReplay();

@@ -18,7 +18,7 @@ import styles from "./ShoppingShell.module.css";
 
 type SortOption = "featured" | "price-asc" | "price-desc" | "rating";
 
-export function ShoppingShell() {
+export function ShoppingShell({ initialEmbedded = false }: { initialEmbedded?: boolean } = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -143,12 +143,15 @@ export function ShoppingShell() {
   const activeChips = [...selectedBrands, ...selectedSockets];
   const headingTitle = activeSubcategory?.label ?? activeCategory?.title ?? "All PC Components";
 
-  const isEmbedded = useEmbeddedZoneSync({
-    currentZone: "shopping",
-    pathname: "/shopping",
-    activeCategory: activeCategory?.title ?? categoryParam,
-    activeSubcategory: activeSubcategory?.label ?? subParam,
-  });
+  const isEmbedded = useEmbeddedZoneSync(
+    {
+      currentZone: "shopping",
+      pathname: "/shopping",
+      activeCategory: activeCategory?.title ?? categoryParam,
+      activeSubcategory: activeSubcategory?.label ?? subParam,
+    },
+    initialEmbedded
+  );
 
   const hoverPayloads = useMemo<HoverProductPayload[]>(
     () =>

@@ -19,9 +19,13 @@ import styles from "./ShoppingShell.module.css";
 
 interface ProductDetailPageShellProps {
   productId: string;
+  initialEmbedded?: boolean;
 }
 
-export function ProductDetailPageShell({ productId }: ProductDetailPageShellProps) {
+export function ProductDetailPageShell({
+  productId,
+  initialEmbedded = false,
+}: ProductDetailPageShellProps) {
   const [product, setProduct] = useState<CatalogProduct | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -65,14 +69,17 @@ export function ProductDetailPageShell({ productId }: ProductDetailPageShellProp
     : "/";
   const backLabel = subMeta?.label ?? categoryMeta?.title ?? "Catalog";
 
-  const isEmbedded = useEmbeddedZoneSync({
-    currentZone: "shopping",
-    pathname: `/shopping/products/${productId}`,
-    activeCategory: categoryMeta?.title,
-    activeSubcategory: subMeta?.label,
-    viewedProductId: product?.id ?? productId,
-    viewedProductTitle: product?.title,
-  });
+  const isEmbedded = useEmbeddedZoneSync(
+    {
+      currentZone: "shopping",
+      pathname: `/shopping/products/${productId}`,
+      activeCategory: categoryMeta?.title,
+      activeSubcategory: subMeta?.label,
+      viewedProductId: product?.id ?? productId,
+      viewedProductTitle: product?.title,
+    },
+    initialEmbedded
+  );
 
   return (
     <div className={styles.shell}>

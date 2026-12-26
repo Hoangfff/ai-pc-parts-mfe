@@ -6,6 +6,7 @@ import {
   subscribeAgentAction,
 } from "@repo/ai-service-facade";
 import {
+  AUTH_UPDATED_EVENT,
   BUILD_UPDATED_EVENT,
   clearBuildDraftApi,
   fetchBuildDraft,
@@ -51,13 +52,21 @@ export function usePcBuilder() {
       const custom = event as CustomEvent<{ build?: PcBuildDraft }>;
       if (custom.detail?.build) {
         setBuild(custom.detail.build);
+      } else {
+        void reloadBuild();
       }
     };
 
+    const onAuthUpdated = () => {
+      void reloadBuild();
+    };
+
     window.addEventListener(BUILD_UPDATED_EVENT, onBuildUpdated);
+    window.addEventListener(AUTH_UPDATED_EVENT, onAuthUpdated);
     return () => {
       unsubAgent();
       window.removeEventListener(BUILD_UPDATED_EVENT, onBuildUpdated);
+      window.removeEventListener(AUTH_UPDATED_EVENT, onAuthUpdated);
     };
   }, [reloadBuild]);
 

@@ -1,19 +1,23 @@
 "use client";
 
 import React, { useState } from "react";
-import { Badge, Button, ChatbotPanel, SiteHeader, useEmbeddedZoneSync } from "@repo/ui";
+import { AuthModal, Badge, Button, ChatbotPanel, SiteHeader, useEmbeddedZoneSync } from "@repo/ui";
 import { useProfileData } from "../hooks/useProfileData";
 import styles from "./Profile.module.css";
 
-export function ProfileView() {
-  const { profile, orders, isLoading, error } = useProfileData();
+export function ProfileView({ initialEmbedded = false }: { initialEmbedded?: boolean } = {}) {
+  const { profile, orders, auth, isLoading, error } = useProfileData();
   const [searchQuery, setSearchQuery] = useState("");
   const [isChatOpen, setIsChatOpen] = useState(true);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
-  const isEmbedded = useEmbeddedZoneSync({
-    currentZone: "profile",
-    pathname: "/profile",
-  });
+  const isEmbedded = useEmbeddedZoneSync(
+    {
+      currentZone: "profile",
+      pathname: "/profile",
+    },
+    initialEmbedded
+  );
 
   return (
     <div className={styles.shell}>
@@ -53,11 +57,17 @@ export function ProfileView() {
               </div>
             </div>
 
-            <a href="/profile/edit">
-              <Button variant="accent" size="md" pill>
-                ✎ Edit Profile &amp; Payment
+            {auth.authenticated ? (
+              <a href="/profile/edit">
+                <Button variant="accent" size="md" pill>
+                  ✎ Edit Profile &amp; Payment
+                </Button>
+              </a>
+            ) : (
+              <Button variant="accent" size="md" pill onClick={() => setAuthModalOpen(true)}>
+                👤 Đăng nhập / Đăng ký ▸
               </Button>
-            </a>
+            )}
           </section>
 
           <div className={styles.grid}>
@@ -156,6 +166,12 @@ export function ProfileView() {
           />
         )}
       </div>
+
+      <AuthModal
+        isOpen={authModalOpen}
+        reasonMessage="Đăng nhập hoặc đăng ký để lưu lịch sử đơn hàng, cấu hình PC và các cuộc trò chuyện cùng Celeste."
+        onClose={() => setAuthModalOpen(false)}
+      />
     </div>
   );
 }
