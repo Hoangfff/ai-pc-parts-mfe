@@ -1,7 +1,12 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Badge, Button, ChatbotPanel, SiteHeader } from "@repo/ui";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  AUTH_UPDATED_EVENT,
+  fetchAuthMe,
+  type AuthSessionSnapshot,
+} from "@repo/core-shared";
+import { AuthModal, Badge, Button, ChatbotPanel, SiteHeader } from "@repo/ui";
 import { useCartCheckout } from "../hooks/useCartCheckout";
 import styles from "./CheckoutShell.module.css";
 
@@ -27,6 +32,33 @@ export function CheckoutShell() {
   const [paymentMethod, setPaymentMethod] = useState<"card" | "financing" | "pay4">("card");
   const [promoInput, setPromoInput] = useState("");
   const [promoApplied, setPromoApplied] = useState(false);
+  const [auth, setAuth] = useState<AuthSessionSnapshot>({
+    authenticated: false,
+    user: null,
+  });
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [pendingActionAfterAuth, setPendingActionAfterAuth] = useState<
+    "checkout" | "place-order" | null
+  >(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchAuthMe()
+      .then((session) => {
+        if (active) setAuth(session);
+      })
+      .catch(() => {});
+
+    const onAuthUpdated = (event: Event) => {
+      const custom = event as CustomEvent<AuthSessionSnapshot>;
+      if (custom.detail) setAuth(custom.detail);
+    };
+    window.addEventListener(AUTH_UPDATED_EVENT, onAuthUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(AUTH_UPDATED_EVENT, onAuthUpdated);
+    };
+  }, []);
 
   const totalItems = useMemo(() => items.reduce((acc, i) => acc + i.quantity, 0), [items]);
   const subtotal = useMemo(
@@ -38,7 +70,21 @@ export function CheckoutShell() {
   const estimatedTax = (subtotal - discount) * 0.0825;
   const grandTotal = subtotal - discount + shippingCost + estimatedTax;
 
+  const handleProceedToCheckout = () => {
+    if (!auth.authenticated) {
+      setPendingActionAfterAuth("checkout");
+      setAuthModalOpen(true);
+      return;
+    }
+    setStep("checkout");
+  };
+
   const handlePlaceOrder = async () => {
+    if (!auth.authenticated) {
+      setPendingActionAfterAuth("place-order");
+      setAuthModalOpen(true);
+      return;
+    }
     const order = await submitOrder(shippingMethod, promoApplied);
     if (order) {
       setStep("confirmed");
@@ -70,7 +116,7 @@ export function CheckoutShell() {
             <button
               type="button"
               className={`${styles.stepBtn} ${step === "checkout" ? styles.stepActive : ""}`}
-              onClick={() => step !== "confirmed" && items.length > 0 && setStep("checkout")}
+              onClick={() => step !== "confirmed" && items.length > 0 && handleProceedToCheckout()}
             >
               2. Shipping &amp; Payment
             </button>
@@ -384,16 +430,36 @@ export function CheckoutShell() {
                 </div>
 
                 {step === "cart" ? (
-                  <Button
-                    variant="accent"
-                    size="lg"
-                    pill
-                    fullWidth
-                    disabled={isLoading || items.length === 0}
-                    onClick={() => setStep("checkout")}
-                  >
-                    Proceed to Checkout ▸
-                  </Button>
+                  <>
+                    {!auth.authenticated && items.length > 0 && (
+                      <div
+                        style={{
+                          padding: "0.55rem 0.7rem",
+                          borderRadius: "8px",
+                          background: "rgba(217, 160, 0, 0.1)",
+                          border: "1px solid rgba(217, 160, 0, 0.35)",
+                          fontSize: "0.75rem",
+                          color: "#fde68a",
+                          lineHeight: 1.4,
+                        }}
+                      >
+                        Bạn đang ở chế độ <strong>Khách</strong>. Khi bấm thanh toán, hệ thống sẽ
+                        yêu cầu Đăng nhập/Đăng ký và <strong>giữ nguyên 100% giỏ hàng</strong> này.
+                      </div>
+                    )}
+                    <Button
+                      variant="accent"
+                      size="lg"
+                      pill
+                      fullWidth
+                      disabled={isLoading || items.length === 0}
+                      onClick={handleProceedToCheckout}
+                    >
+                      {auth.authenticated
+                        ? "Proceed to Checkout ▸"
+                        : "Đăng nhập để Thanh toán ▸"}
+                    </Button>
+                  </>
                 ) : (
                   <Button
                     variant="accent"
@@ -424,6 +490,22 @@ export function CheckoutShell() {
           />
         )}
       </div>
+
+      <AuthModal
+        isOpen={authModalOpen}
+        reasonMessage="Vui lòng Đăng nhập hoặc Đăng ký tài khoản CoreForge để hoàn tất thanh toán và lưu lịch sử đơn hàng."
+        onClose={() => {
+          setAuthModalOpen(false);
+          setPendingActionAfterAuth(null);
+        }}
+        onSuccess={(session) => {
+          setAuth(session);
+          if (pendingActionAfterAuth === "checkout" || pendingActionAfterAuth === "place-order") {
+            setStep("checkout");
+          }
+          setPendingActionAfterAuth(null);
+        }}
+      />
     </div>
   );
 }

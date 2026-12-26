@@ -1,6 +1,14 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import {
+  AUTH_UPDATED_EVENT,
+  fetchAuthMe,
+  fetchCart,
+  logoutApi,
+  type AuthSessionSnapshot,
+} from "@repo/core-shared";
+import { AuthModal } from "./AuthModal";
 import { NavigationProgress, navigateWithProgress } from "./NavigationProgress";
 import styles from "./SiteHeader.module.css";
 
@@ -26,6 +34,11 @@ export function SiteHeader({
   onLogoClick,
 }: SiteHeaderProps) {
   const [liveCartCount, setLiveCartCount] = useState<number>(cartCount ?? 0);
+  const [auth, setAuth] = useState<AuthSessionSnapshot>({
+    authenticated: false,
+    user: null,
+  });
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
   useEffect(() => {
     if (typeof cartCount === "number") {
@@ -35,15 +48,22 @@ export function SiteHeader({
 
   useEffect(() => {
     let active = true;
-    fetch("/api/cart")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { totalCount?: number } | null) => {
-        if (active && data && typeof data.totalCount === "number") {
+    fetchCart()
+      .then((data) => {
+        if (active && typeof data.totalCount === "number") {
           setLiveCartCount(data.totalCount);
         }
       })
       .catch(() => {
         // ignore offline initial fetch
+      });
+
+    fetchAuthMe()
+      .then((session) => {
+        if (active) setAuth(session);
+      })
+      .catch(() => {
+        // ignore offline auth fetch
       });
 
     const onCartUpdated = (event: Event) => {
@@ -53,10 +73,19 @@ export function SiteHeader({
       }
     };
 
+    const onAuthUpdated = (event: Event) => {
+      const custom = event as CustomEvent<AuthSessionSnapshot>;
+      if (custom.detail) {
+        setAuth(custom.detail);
+      }
+    };
+
     window.addEventListener("coreforge:cart-updated", onCartUpdated);
+    window.addEventListener(AUTH_UPDATED_EVENT, onAuthUpdated);
     return () => {
       active = false;
       window.removeEventListener("coreforge:cart-updated", onCartUpdated);
+      window.removeEventListener(AUTH_UPDATED_EVENT, onAuthUpdated);
     };
   }, []);
 
@@ -120,9 +149,36 @@ export function SiteHeader({
           </button>
 
           <div className={styles.utilities}>
-            <a href="/profile" className={styles.iconBtn} aria-label="Account">
-              👤
-            </a>
+            {auth.authenticated && auth.user ? (
+              <div className={styles.authGroup}>
+                <a
+                  href="/profile"
+                  className={styles.memberPill}
+                  title={`Tài khoản: ${auth.user.name} (${auth.user.email})`}
+                >
+                  <span className={styles.memberAvatar}>{auth.user.avatarInitials}</span>
+                  <span className={styles.memberName}>{auth.user.name}</span>
+                </a>
+                <button
+                  type="button"
+                  className={styles.logoutBtn}
+                  onClick={() => void logoutApi()}
+                  title="Đăng xuất về chế độ Khách"
+                >
+                  Thoát
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className={styles.guestAuthBtn}
+                onClick={() => setAuthModalOpen(true)}
+                title="Đang dùng chế độ Khách — bấm để Đăng nhập hoặc Đăng ký"
+              >
+                <span>👤</span>
+                <span>Khách • Đăng nhập</span>
+              </button>
+            )}
             <a href="/checkout" className={styles.iconBtn} aria-label="Shopping Cart">
               🛒
               {liveCartCount > 0 && <span className={styles.cartBadge}>{liveCartCount}</span>}
@@ -159,6 +215,8 @@ export function SiteHeader({
         🚚 <strong>Free Express Shipping</strong> on orders $99+ &nbsp;|&nbsp; Extended 30-Day
         Returns on all PC Components
       </div>
+
+      <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} />
     </>
   );
 }

@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
+  AUTH_UPDATED_EVENT,
   INITIAL_PROFILE_SEED,
+  fetchAuthMe,
   fetchProfile,
+  type AuthSessionSnapshot,
   type PurchaseOrder,
   type UserProfileData,
 } from "@repo/core-shared";
@@ -11,32 +14,36 @@ import {
 export function useProfileData() {
   const [profile, setProfile] = useState<UserProfileData>(INITIAL_PROFILE_SEED);
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
+  const [auth, setAuth] = useState<AuthSessionSnapshot>({
+    authenticated: false,
+    user: null,
+  });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
+  const reload = useCallback(async () => {
     setIsLoading(true);
-    fetchProfile()
-      .then((snapshot) => {
-        if (!cancelled) {
-          setProfile(snapshot.profile);
-          setOrders(snapshot.orders);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to fetch profile");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    setError(null);
+    try {
+      const [snapshot, session] = await Promise.all([fetchProfile(), fetchAuthMe()]);
+      setProfile(snapshot.profile);
+      setOrders(snapshot.orders);
+      setAuth(session);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to fetch profile");
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
 
-  return { profile, orders, isLoading, error };
+  useEffect(() => {
+    void reload();
+    const onAuthUpdated = () => {
+      void reload();
+    };
+    window.addEventListener(AUTH_UPDATED_EVENT, onAuthUpdated);
+    return () => window.removeEventListener(AUTH_UPDATED_EVENT, onAuthUpdated);
+  }, [reload]);
+
+  return { profile, orders, auth, isLoading, error, reload };
 }

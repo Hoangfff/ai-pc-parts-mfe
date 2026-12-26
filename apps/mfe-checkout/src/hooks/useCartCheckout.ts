@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  AUTH_UPDATED_EVENT,
+  CART_UPDATED_EVENT,
   fetchCart,
   placeOrderApi,
   removeCartItemApi,
@@ -18,26 +20,28 @@ export function useCartCheckout() {
   const [confirmedOrder, setConfirmedOrder] = useState<PurchaseOrder | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    setIsLoading(true);
-    fetchCart()
-      .then((snapshot) => {
-        if (!cancelled) setItems(snapshot.items);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to load cart");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
+  const reloadCart = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setIsLoading(true);
+    try {
+      const snapshot = await fetchCart();
+      setItems(snapshot.items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load cart");
+    } finally {
+      if (showSpinner) setIsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void reloadCart(true);
+    const onRefresh = () => void reloadCart(false);
+    window.addEventListener(AUTH_UPDATED_EVENT, onRefresh);
+    window.addEventListener(CART_UPDATED_EVENT, onRefresh);
+    return () => {
+      window.removeEventListener(AUTH_UPDATED_EVENT, onRefresh);
+      window.removeEventListener(CART_UPDATED_EVENT, onRefresh);
+    };
+  }, [reloadCart]);
 
   const changeQuantity = useCallback(async (lineId: string, nextQty: number) => {
     try {
