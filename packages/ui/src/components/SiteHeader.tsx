@@ -74,7 +74,7 @@ export function SiteHeader({
   return (
     <>
       <NavigationProgress />
-      <header className={styles.headerWrapper}>
+      <header className={`${styles.headerWrapper} ${isChatOpen ? styles.headerShifted : ""}`}>
         <div className={styles.topBar}>
           <a
             href="/"
@@ -161,7 +161,7 @@ export function SiteHeader({
         </nav>
       </header>
 
-      <div className={styles.promoStrip}>
+      <div className={`${styles.promoStrip} ${isChatOpen ? styles.headerShifted : ""}`}>
         🚚 <strong>Free Express Shipping</strong> on orders $99+ &nbsp;|&nbsp; Extended 30-Day
         Returns on all PC Components
       </div>

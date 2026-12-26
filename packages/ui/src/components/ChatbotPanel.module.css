@@ -1,13 +1,21 @@
+.panelSpacer {
+  width: 390px;
+  flex-shrink: 0;
+}
+
 .panel {
-  width: 360px;
+  width: 390px;
   flex-shrink: 0;
   background: linear-gradient(180deg, #1b0707 0%, #111116 38%, #0d0d12 100%);
-  border-left: 1px solid rgba(217, 160, 0, 0.25);
+  border-left: 1px solid rgba(217, 160, 0, 0.32);
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 126px);
-  position: sticky;
-  top: 102px;
+  height: 100vh;
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 60;
+  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.6);
 }
 
 .panelHeader {
@@ -405,11 +413,12 @@
 }
 
 @media (max-width: 1120px) {
+  .panelSpacer {
+    display: none;
+  }
+
   .panel {
-    position: fixed;
-    right: 0;
-    top: 102px;
-    z-index: 50;
-    box-shadow: -8px 0 30px rgba(0, 0, 0, 0.7);
+    width: min(390px, 100vw);
+    box-shadow: -10px 0 34px rgba(0, 0, 0, 0.78);
   }
 }

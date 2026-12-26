@@ -184,7 +184,9 @@ export function ChatbotPanel({
   };
 
   return (
-    <aside className={styles.panel} aria-label="Ask Celeste AI Assistant">
+    <>
+      <div className={styles.panelSpacer} aria-hidden="true" />
+      <aside className={styles.panel} aria-label="Ask Celeste AI Assistant">
       <div className={styles.panelHeader}>
         <div className={styles.headerTitle}>
           <span className={styles.sparkle}>✦</span>
@@ -458,6 +460,7 @@ export function ChatbotPanel({
           CoreForge AI Agent ({mode === "deep" ? "Deep" : "Fast"} Mode) • Giá &amp; tương thích kiểm định tự động.
         </div>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }
