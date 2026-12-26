@@ -82,7 +82,17 @@ create table if not exists public.product_ai_insights (
   updated_at timestamptz not null default now()
 );
 
--- 7. Explicit grants for Supabase server-side service_role (required when auto-grant is disabled)
+-- 7. Registered Member Accounts (Phase 014 / 015)
+create table if not exists public.app_users (
+  id text primary key,
+  email text not null unique,
+  name text not null,
+  avatar_initials text not null default 'CF',
+  password_hash text not null,
+  created_at timestamptz not null default now()
+);
+
+-- 8. Explicit grants for Supabase server-side service_role (required when auto-grant is disabled)
 grant usage on schema public to service_role;
 grant all on table
   public.user_profiles,
@@ -90,5 +100,6 @@ grant all on table
   public.orders,
   public.pc_builds,
   public.agent_sessions,
-  public.product_ai_insights
+  public.product_ai_insights,
+  public.app_users
 to service_role;

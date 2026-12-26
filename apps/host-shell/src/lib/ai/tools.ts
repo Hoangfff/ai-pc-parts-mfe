@@ -421,7 +421,9 @@ async function autoFitBuildToBudget(
   };
 }
 
-export function createCelesteTools() {
+export function createCelesteTools(scope?: { userId?: string; sessionId?: string }) {
+  const scopedUserId = scope?.userId;
+  const scopedSessionId = scope?.sessionId;
   return {
     searchExternalParts: tool({
       description:
@@ -554,11 +556,15 @@ export function createCelesteTools() {
           };
         }
 
-        const build = await saveActiveBuild({
-          name,
-          budget,
-          slots: finalSlots,
-        });
+        const build = await saveActiveBuild(
+          {
+            name,
+            budget,
+            slots: finalSlots,
+          },
+          scopedUserId,
+          scopedSessionId
+        );
 
         const resolvedAlternatives = alternatives
           ? await Promise.all(
@@ -614,7 +620,11 @@ export function createCelesteTools() {
         productId: z.string().nullable().describe("New productId from searchExternalParts, or null to remove slot"),
       }),
       execute: async ({ slot, productId }) => {
-        const build = await swapBuildSlotPart({ slot, productId });
+        const build = await swapBuildSlotPart(
+          { slot, productId },
+          scopedUserId,
+          scopedSessionId
+        );
         return {
           swappedSlot: slot,
           build,

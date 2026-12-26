@@ -1,5 +1,5 @@
 import {
-  INITIAL_ORDERS_SEED,
+  DEFAULT_CHAT_SESSION_ID,
   INITIAL_PROFILE_SEED,
   checkBuildCompatibility,
   type CartLineItem,
@@ -12,17 +12,16 @@ import {
 import { getSupabaseClient } from "./supabase-client";
 
 const DEFAULT_USER_ID = "default-user";
-const DEFAULT_BUILD_ID = "active-build-default";
 
-interface EphemeralState {
-  cart: CartLineItem[];
-  profile: UserProfileData;
-  orders: PurchaseOrder[];
-  build: PcBuildDraft;
+interface EphemeralUserStore {
+  carts: Map<string, CartLineItem[]>;
+  profiles: Map<string, UserProfileData>;
+  orders: Map<string, PurchaseOrder[]>;
+  builds: Map<string, PcBuildDraft>;
 }
 
 const globalForEphemeral = globalThis as unknown as {
-  __coreforgeEphemeralState?: EphemeralState;
+  __coreforgeEphemeralMultiStore?: EphemeralUserStore;
   __coreforgeWarnedNoSupabase?: boolean;
 };
 
@@ -31,10 +30,22 @@ function computeBuildTotal(slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem
   return Number(sum.toFixed(2));
 }
 
-export function createEmptyBuildDraft(name = "Custom PC Build", budget?: number): PcBuildDraft {
+export function makeSessionBuildId(userId: string, sessionId = DEFAULT_CHAT_SESSION_ID): string {
+  return `build::${userId}::${sessionId}`;
+}
+
+export function makeCartLineId(userId: string, productId: string, varietyId: string): string {
+  return `${userId}::${productId}::${varietyId}`;
+}
+
+export function createEmptyBuildDraft(
+  name = "Custom PC Build",
+  budget?: number,
+  buildId = makeSessionBuildId(DEFAULT_USER_ID, DEFAULT_CHAT_SESSION_ID)
+): PcBuildDraft {
   const slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>> = {};
   return {
-    id: DEFAULT_BUILD_ID,
+    id: buildId,
     name,
     budget,
     slots,
@@ -44,37 +55,37 @@ export function createEmptyBuildDraft(name = "Custom PC Build", budget?: number)
   };
 }
 
-function getEphemeralState(): EphemeralState {
-  if (!globalForEphemeral.__coreforgeWarnedNoSupabase) {
+function getEphemeralStore(): EphemeralUserStore {
+  if (!globalForEphemeral.__coreforgeWarnedNoSupabase && !getSupabaseClient()) {
     globalForEphemeral.__coreforgeWarnedNoSupabase = true;
     console.warn(
-      "[CoreForge] SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not configured — using ephemeral in-memory state (zero local files written)."
+      "[CoreForge] SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not configured — using ephemeral in-memory state."
     );
   }
-  if (!globalForEphemeral.__coreforgeEphemeralState) {
-    globalForEphemeral.__coreforgeEphemeralState = {
-      cart: [],
-      profile: structuredClone(INITIAL_PROFILE_SEED),
-      orders: structuredClone(INITIAL_ORDERS_SEED),
-      build: createEmptyBuildDraft(),
+  if (!globalForEphemeral.__coreforgeEphemeralMultiStore) {
+    globalForEphemeral.__coreforgeEphemeralMultiStore = {
+      carts: new Map(),
+      profiles: new Map(),
+      orders: new Map(),
+      builds: new Map(),
     };
   }
-  return globalForEphemeral.__coreforgeEphemeralState;
+  return globalForEphemeral.__coreforgeEphemeralMultiStore;
 }
 
 /* ----------------------------- CART OPERATIONS ----------------------------- */
 
-export async function dbGetCartItems(): Promise<CartLineItem[]> {
+export async function dbGetCartItems(userId = DEFAULT_USER_ID): Promise<CartLineItem[]> {
   const supabase = getSupabaseClient();
-  if (!supabase) return getEphemeralState().cart;
+  if (!supabase) return getEphemeralStore().carts.get(userId) ?? [];
 
   const { data, error } = await supabase
     .from("cart_items")
     .select("*")
-    .eq("user_id", DEFAULT_USER_ID)
+    .eq("user_id", userId)
     .order("updated_at", { ascending: true });
 
-  if (error || !data) return getEphemeralState().cart;
+  if (error || !data) return getEphemeralStore().carts.get(userId) ?? [];
 
   return data.map((row) => ({
     id: String(row.id),
@@ -93,23 +104,25 @@ export async function dbGetCartItems(): Promise<CartLineItem[]> {
   }));
 }
 
-export async function dbUpsertCartItem(item: CartLineItem): Promise<void> {
+export async function dbUpsertCartItem(
+  userId: string,
+  item: CartLineItem
+): Promise<void> {
   const supabase = getSupabaseClient();
   if (!supabase) {
-    const state = getEphemeralState();
-    const idx = state.cart.findIndex((x) => x.id === item.id);
-    if (idx >= 0) {
-      state.cart[idx] = item;
-    } else {
-      state.cart.push(item);
-    }
+    const store = getEphemeralStore();
+    const list = [...(store.carts.get(userId) ?? [])];
+    const idx = list.findIndex((x) => x.id === item.id);
+    if (idx >= 0) list[idx] = item;
+    else list.push(item);
+    store.carts.set(userId, list);
     return;
   }
 
   const { error } = await supabase.from("cart_items").upsert(
     {
       id: item.id,
-      user_id: DEFAULT_USER_ID,
+      user_id: userId,
       product_id: item.productId,
       variety_id: item.varietyId,
       variety_label: item.varietyLabel,
@@ -132,27 +145,29 @@ export async function dbUpsertCartItem(item: CartLineItem): Promise<void> {
   }
 }
 
-export async function dbUpsertCartItemsBatch(items: CartLineItem[]): Promise<void> {
+export async function dbUpsertCartItemsBatch(
+  userId: string,
+  items: CartLineItem[]
+): Promise<void> {
   if (items.length === 0) return;
 
   const supabase = getSupabaseClient();
   if (!supabase) {
-    const state = getEphemeralState();
+    const store = getEphemeralStore();
+    const list = [...(store.carts.get(userId) ?? [])];
     for (const item of items) {
-      const idx = state.cart.findIndex((x) => x.id === item.id);
-      if (idx >= 0) {
-        state.cart[idx] = item;
-      } else {
-        state.cart.push(item);
-      }
+      const idx = list.findIndex((x) => x.id === item.id);
+      if (idx >= 0) list[idx] = item;
+      else list.push(item);
     }
+    store.carts.set(userId, list);
     return;
   }
 
   const now = new Date().toISOString();
   const rows = items.map((item) => ({
     id: item.id,
-    user_id: DEFAULT_USER_ID,
+    user_id: userId,
     product_id: item.productId,
     variety_id: item.varietyId,
     variety_label: item.varietyLabel,
@@ -175,18 +190,19 @@ export async function dbUpsertCartItemsBatch(items: CartLineItem[]): Promise<voi
   }
 }
 
-export async function dbDeleteCartItem(lineId: string): Promise<void> {
+export async function dbDeleteCartItem(userId: string, lineId: string): Promise<void> {
   const supabase = getSupabaseClient();
   if (!supabase) {
-    const state = getEphemeralState();
-    state.cart = state.cart.filter((item) => item.id !== lineId);
+    const store = getEphemeralStore();
+    const next = (store.carts.get(userId) ?? []).filter((item) => item.id !== lineId);
+    store.carts.set(userId, next);
     return;
   }
 
   const { error } = await supabase
     .from("cart_items")
     .delete()
-    .eq("user_id", DEFAULT_USER_ID)
+    .eq("user_id", userId)
     .eq("id", lineId);
 
   if (error) {
@@ -194,17 +210,14 @@ export async function dbDeleteCartItem(lineId: string): Promise<void> {
   }
 }
 
-export async function dbClearCart(): Promise<void> {
+export async function dbClearCart(userId: string): Promise<void> {
   const supabase = getSupabaseClient();
   if (!supabase) {
-    getEphemeralState().cart = [];
+    getEphemeralStore().carts.set(userId, []);
     return;
   }
 
-  const { error } = await supabase
-    .from("cart_items")
-    .delete()
-    .eq("user_id", DEFAULT_USER_ID);
+  const { error } = await supabase.from("cart_items").delete().eq("user_id", userId);
 
   if (error) {
     throw new Error(`Supabase cart clear failed: ${error.message}`);
@@ -213,17 +226,17 @@ export async function dbClearCart(): Promise<void> {
 
 /* ---------------------------- ORDERS OPERATIONS ---------------------------- */
 
-export async function dbGetOrders(): Promise<PurchaseOrder[]> {
+export async function dbGetOrders(userId = DEFAULT_USER_ID): Promise<PurchaseOrder[]> {
   const supabase = getSupabaseClient();
-  if (!supabase) return getEphemeralState().orders;
+  if (!supabase) return getEphemeralStore().orders.get(userId) ?? [];
 
   const { data, error } = await supabase
     .from("orders")
     .select("*")
-    .eq("user_id", DEFAULT_USER_ID)
+    .eq("user_id", userId)
     .order("created_at", { ascending: false });
 
-  if (error || !data) return getEphemeralState().orders;
+  if (error || !data) return getEphemeralStore().orders.get(userId) ?? [];
 
   return data.map((row) => ({
     id: String(row.id),
@@ -235,17 +248,17 @@ export async function dbGetOrders(): Promise<PurchaseOrder[]> {
   }));
 }
 
-export async function dbInsertOrder(order: PurchaseOrder): Promise<void> {
+export async function dbInsertOrder(userId: string, order: PurchaseOrder): Promise<void> {
   const supabase = getSupabaseClient();
   if (!supabase) {
-    const state = getEphemeralState();
-    state.orders = [order, ...state.orders];
+    const store = getEphemeralStore();
+    store.orders.set(userId, [order, ...(store.orders.get(userId) ?? [])]);
     return;
   }
 
   const { error } = await supabase.from("orders").insert({
     id: order.id,
-    user_id: DEFAULT_USER_ID,
+    user_id: userId,
     date_label: order.date,
     status: order.status,
     total: order.total,
@@ -260,18 +273,35 @@ export async function dbInsertOrder(order: PurchaseOrder): Promise<void> {
 
 /* --------------------------- PROFILE OPERATIONS ---------------------------- */
 
-export async function dbGetProfile(): Promise<UserProfileData> {
+export async function dbGetProfile(
+  userId = DEFAULT_USER_ID,
+  fallback?: { name?: string; email?: string; avatarInitials?: string }
+): Promise<UserProfileData> {
   const supabase = getSupabaseClient();
-  if (!supabase) return getEphemeralState().profile;
+  if (!supabase) {
+    const mem = getEphemeralStore().profiles.get(userId);
+    if (mem) return mem;
+    return {
+      ...structuredClone(INITIAL_PROFILE_SEED),
+      name: fallback?.name ?? INITIAL_PROFILE_SEED.name,
+      email: fallback?.email ?? INITIAL_PROFILE_SEED.email,
+      avatarInitials: fallback?.avatarInitials ?? INITIAL_PROFILE_SEED.avatarInitials,
+    };
+  }
 
   const { data, error } = await supabase
     .from("user_profiles")
     .select("*")
-    .eq("id", DEFAULT_USER_ID)
+    .eq("id", userId)
     .maybeSingle();
 
   if (error || !data) {
-    return structuredClone(INITIAL_PROFILE_SEED);
+    return {
+      ...structuredClone(INITIAL_PROFILE_SEED),
+      name: fallback?.name ?? INITIAL_PROFILE_SEED.name,
+      email: fallback?.email ?? INITIAL_PROFILE_SEED.email,
+      avatarInitials: fallback?.avatarInitials ?? INITIAL_PROFILE_SEED.avatarInitials,
+    };
   }
 
   const payment = (data.payment ?? {}) as Partial<UserProfileData["payment"]>;
@@ -280,7 +310,7 @@ export async function dbGetProfile(): Promise<UserProfileData> {
     email: String(data.email),
     phone: String(data.phone ?? ""),
     avatarInitials: String(data.avatar_initials ?? "CF"),
-    memberSince: String(data.member_since ?? "2026"),
+    memberSince: String(data.member_since ?? String(new Date().getFullYear())),
     payment: {
       brand: payment.brand ?? "Visa",
       last4: payment.last4 ?? "4242",
@@ -290,16 +320,17 @@ export async function dbGetProfile(): Promise<UserProfileData> {
   };
 }
 
-export async function dbUpsertProfile(profile: UserProfileData): Promise<UserProfileData> {
+export async function dbUpsertProfile(
+  userId: string,
+  profile: UserProfileData
+): Promise<UserProfileData> {
+  getEphemeralStore().profiles.set(userId, profile);
   const supabase = getSupabaseClient();
-  if (!supabase) {
-    getEphemeralState().profile = profile;
-    return profile;
-  }
+  if (!supabase) return profile;
 
   const { error } = await supabase.from("user_profiles").upsert(
     {
-      id: DEFAULT_USER_ID,
+      id: userId,
       name: profile.name,
       email: profile.email,
       phone: profile.phone,
@@ -318,23 +349,27 @@ export async function dbUpsertProfile(profile: UserProfileData): Promise<UserPro
   return profile;
 }
 
-/* --------------------------- PC BUILD OPERATIONS --------------------------- */
+/* --------------------- SESSION-SCOPED PC BUILD OPERATIONS --------------------- */
 
-export async function dbGetActiveBuild(): Promise<PcBuildDraft> {
+export async function dbGetActiveBuild(
+  userId = DEFAULT_USER_ID,
+  sessionId = DEFAULT_CHAT_SESSION_ID
+): Promise<PcBuildDraft> {
+  const buildId = makeSessionBuildId(userId, sessionId);
   const supabase = getSupabaseClient();
-  if (!supabase) return getEphemeralState().build;
+  if (!supabase) {
+    return getEphemeralStore().builds.get(buildId) ?? createEmptyBuildDraft("Custom PC Build", undefined, buildId);
+  }
 
   const { data, error } = await supabase
     .from("pc_builds")
     .select("*")
-    .eq("user_id", DEFAULT_USER_ID)
-    .eq("is_active", true)
-    .order("updated_at", { ascending: false })
-    .limit(1)
+    .eq("id", buildId)
+    .eq("user_id", userId)
     .maybeSingle();
 
   if (error || !data) {
-    return createEmptyBuildDraft();
+    return createEmptyBuildDraft("Custom PC Build", undefined, buildId);
   }
 
   const slots = (data.slots ?? {}) as Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>;
@@ -349,15 +384,19 @@ export async function dbGetActiveBuild(): Promise<PcBuildDraft> {
   };
 }
 
-export async function dbSaveActiveBuild(draft: {
-  id?: string;
-  name?: string;
-  budget?: number;
-  slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>;
-}): Promise<PcBuildDraft> {
+export async function dbSaveActiveBuild(
+  userId: string,
+  sessionId: string,
+  draft: {
+    name?: string;
+    budget?: number;
+    slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>;
+  }
+): Promise<PcBuildDraft> {
+  const buildId = makeSessionBuildId(userId, sessionId);
   const compatibility = checkBuildCompatibility(draft.slots);
   const nextBuild: PcBuildDraft = {
-    id: draft.id ?? DEFAULT_BUILD_ID,
+    id: buildId,
     name: draft.name ?? "Custom PC Build",
     budget: draft.budget,
     slots: draft.slots,
@@ -366,16 +405,15 @@ export async function dbSaveActiveBuild(draft: {
     updatedAt: new Date().toISOString(),
   };
 
+  getEphemeralStore().builds.set(buildId, nextBuild);
+
   const supabase = getSupabaseClient();
-  if (!supabase) {
-    getEphemeralState().build = nextBuild;
-    return nextBuild;
-  }
+  if (!supabase) return nextBuild;
 
   const { error } = await supabase.from("pc_builds").upsert(
     {
       id: nextBuild.id,
-      user_id: DEFAULT_USER_ID,
+      user_id: userId,
       name: nextBuild.name,
       budget: nextBuild.budget ?? null,
       slots: nextBuild.slots,
@@ -391,4 +429,105 @@ export async function dbSaveActiveBuild(draft: {
   }
 
   return nextBuild;
+}
+
+export async function dbDeleteSessionBuild(userId: string, sessionId: string): Promise<void> {
+  const buildId = makeSessionBuildId(userId, sessionId);
+  getEphemeralStore().builds.delete(buildId);
+
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  await supabase.from("pc_builds").delete().eq("id", buildId).eq("user_id", userId);
+}
+
+/* ---------------- GUEST -> MEMBER SEAMLESS MERGE (CART + BUILDS) ---------------- */
+
+export async function dbMergeGuestCartAndBuilds(
+  guestId: string,
+  userId: string,
+  activeSessionId: string
+): Promise<{ cartItems: CartLineItem[]; activeBuild: PcBuildDraft }> {
+  if (!guestId || !guestId.startsWith("guest-") || guestId === userId) {
+    const [cartItems, activeBuild] = await Promise.all([
+      dbGetCartItems(userId),
+      dbGetActiveBuild(userId, activeSessionId),
+    ]);
+    return { cartItems, activeBuild };
+  }
+
+  // 1. Merge Cart (sum quantities on matching productId + varietyId, preserve 100% of guest picks)
+  const [guestCart, memberCart] = await Promise.all([
+    dbGetCartItems(guestId),
+    dbGetCartItems(userId),
+  ]);
+
+  if (guestCart.length > 0) {
+    const byProductVar = new Map<string, CartLineItem>();
+    for (const m of memberCart) {
+      const lineId = makeCartLineId(userId, m.productId, m.varietyId);
+      byProductVar.set(lineId, { ...m, id: lineId });
+    }
+    for (const g of guestCart) {
+      const lineId = makeCartLineId(userId, g.productId, g.varietyId);
+      const existing = byProductVar.get(lineId);
+      if (existing) {
+        byProductVar.set(lineId, {
+          ...existing,
+          quantity: Math.min(99, existing.quantity + g.quantity),
+        });
+      } else {
+        byProductVar.set(lineId, { ...g, id: lineId });
+      }
+    }
+    await dbUpsertCartItemsBatch(userId, Array.from(byProductVar.values()));
+    await dbClearCart(guestId);
+  }
+
+  // 2. Transfer ALL Guest Session-Scoped PC Builds -> Member (keeps open build 100% untouched!)
+  const supabase = getSupabaseClient();
+  const prefix = `build::${guestId}::`;
+  const store = getEphemeralStore();
+
+  for (const [oldId, build] of Array.from(store.builds.entries())) {
+    if (oldId.startsWith(prefix)) {
+      const sessKey = oldId.slice(prefix.length);
+      const newId = makeSessionBuildId(userId, sessKey);
+      store.builds.set(newId, { ...build, id: newId });
+      store.builds.delete(oldId);
+    }
+  }
+
+  if (supabase) {
+    const { data: guestBuilds } = await supabase
+      .from("pc_builds")
+      .select("*")
+      .eq("user_id", guestId);
+
+    if (Array.isArray(guestBuilds) && guestBuilds.length > 0) {
+      const migratedRows = guestBuilds.map((row) => {
+        const oldId = String(row.id);
+        const sessKey = oldId.startsWith(prefix) ? oldId.slice(prefix.length) : activeSessionId;
+        return {
+          id: makeSessionBuildId(userId, sessKey),
+          user_id: userId,
+          name: row.name,
+          budget: row.budget,
+          slots: row.slots,
+          compatibility: row.compatibility,
+          is_active: true,
+          updated_at: row.updated_at ?? new Date().toISOString(),
+        };
+      });
+      await supabase.from("pc_builds").upsert(migratedRows, { onConflict: "id" });
+      await supabase.from("pc_builds").delete().eq("user_id", guestId);
+    }
+  }
+
+  const [finalCart, finalBuild] = await Promise.all([
+    dbGetCartItems(userId),
+    dbGetActiveBuild(userId, activeSessionId),
+  ]);
+
+  return { cartItems: finalCart, activeBuild: finalBuild };
 }

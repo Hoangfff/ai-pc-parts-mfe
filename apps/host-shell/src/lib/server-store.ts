@@ -1,6 +1,10 @@
+import crypto from "node:crypto";
 import {
+  DEFAULT_CHAT_SESSION_ID,
+  INITIAL_PROFILE_SEED,
   calculateOrderTotals,
   checkBuildCompatibility,
+  type AuthUser,
   type CartLineItem,
   type CartSnapshot,
   type CatalogProduct,
@@ -17,18 +21,32 @@ import {
   type UserProfileData,
 } from "@repo/core-shared";
 import {
+  dbCreateAppUser,
+  dbGetAppUserByEmail,
+  hashPassword,
+  makeAvatarInitials,
+  toPublicAuthUser,
+  verifyPassword,
+  type StoredAppUser,
+} from "./auth/auth-service";
+import { dbTransferGuestSessions } from "./db/agent-session-store";
+import {
   createEmptyBuildDraft,
   dbClearCart,
   dbDeleteCartItem,
+  dbDeleteSessionBuild,
   dbGetActiveBuild,
   dbGetCartItems,
   dbGetOrders,
   dbGetProfile,
   dbInsertOrder,
+  dbMergeGuestCartAndBuilds,
   dbSaveActiveBuild,
   dbUpsertCartItem,
   dbUpsertCartItemsBatch,
   dbUpsertProfile,
+  makeCartLineId,
+  makeSessionBuildId,
 } from "./db/cloud-store";
 import { getPersistenceBackendName } from "./db/supabase-client";
 import {
@@ -40,12 +58,104 @@ import {
   searchExternalProducts,
 } from "./external/external-catalog-service";
 
+const DEFAULT_USER_ID = "default-user";
+
 function buildCartSnapshot(items: CartLineItem[]): CartSnapshot {
   const totalCount = items.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = Number(
     items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0).toFixed(2)
   );
   return { items, totalCount, subtotal };
+}
+
+/* ----------------------------- AUTH & MERGE -------------------------------- */
+
+export async function registerMemberAccount(params: {
+  name: string;
+  email: string;
+  password: string;
+  guestId?: string;
+  sessionId?: string;
+}): Promise<{ user: AuthUser; cart: CartSnapshot; build: PcBuildDraft }> {
+  const name = params.name.trim();
+  const email = params.email.trim().toLowerCase();
+  const password = params.password;
+  const sessionId = params.sessionId || DEFAULT_CHAT_SESSION_ID;
+
+  if (name.length < 2) {
+    throw new Error("Tên hiển thị cần tối thiểu 2 ký tự.");
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error("Địa chỉ email không hợp lệ.");
+  }
+  if (password.length < 6) {
+    throw new Error("Mật khẩu cần tối thiểu 6 ký tự.");
+  }
+
+  const existing = await dbGetAppUserByEmail(email);
+  if (existing) {
+    throw new Error("Email này đã được đăng ký. Vui lòng đăng nhập.");
+  }
+
+  const id = `usr-${crypto.randomUUID().slice(0, 12)}`;
+  const avatarInitials = makeAvatarInitials(name);
+  const record: StoredAppUser = {
+    id,
+    email,
+    name,
+    avatarInitials,
+    passwordHash: hashPassword(password),
+    createdAt: new Date().toISOString(),
+  };
+
+  await dbCreateAppUser(record);
+  await dbUpsertProfile(id, {
+    ...structuredClone(INITIAL_PROFILE_SEED),
+    name,
+    email,
+    phone: "",
+    avatarInitials,
+    memberSince: String(new Date().getFullYear()),
+  });
+
+  // Preserve 100% of Guest's cart, PC builds, and chat sessions seamlessly!
+  const [{ cartItems, activeBuild }] = await Promise.all([
+    dbMergeGuestCartAndBuilds(params.guestId ?? "", id, sessionId),
+    dbTransferGuestSessions(params.guestId ?? "", id),
+  ]);
+
+  return {
+    user: toPublicAuthUser(record),
+    cart: buildCartSnapshot(cartItems),
+    build: activeBuild,
+  };
+}
+
+export async function loginMemberAccount(params: {
+  email: string;
+  password: string;
+  guestId?: string;
+  sessionId?: string;
+}): Promise<{ user: AuthUser; cart: CartSnapshot; build: PcBuildDraft }> {
+  const email = params.email.trim().toLowerCase();
+  const sessionId = params.sessionId || DEFAULT_CHAT_SESSION_ID;
+
+  const found = await dbGetAppUserByEmail(email);
+  if (!found || !verifyPassword(params.password, found.passwordHash)) {
+    throw new Error("Email hoặc mật khẩu không chính xác.");
+  }
+
+  // Preserve 100% of Guest's cart, PC builds, and chat sessions seamlessly!
+  const [{ cartItems, activeBuild }] = await Promise.all([
+    dbMergeGuestCartAndBuilds(params.guestId ?? "", found.id, sessionId),
+    dbTransferGuestSessions(params.guestId ?? "", found.id),
+  ]);
+
+  return {
+    user: toPublicAuthUser(found),
+    cart: buildCartSnapshot(cartItems),
+    build: activeBuild,
+  };
 }
 
 /* --------------------------- CATALOG & PREBUILTS --------------------------- */
@@ -83,15 +193,16 @@ export async function listPrebuiltPcs(filters?: {
 
 /* ----------------------------- CART & ORDERS ------------------------------- */
 
-export async function getCartSnapshot(): Promise<CartSnapshot> {
-  const items = await dbGetCartItems();
+export async function getCartSnapshot(userId = DEFAULT_USER_ID): Promise<CartSnapshot> {
+  const items = await dbGetCartItems(userId);
   return buildCartSnapshot(items);
 }
 
 export async function addCartItem(
   productId: string,
   varietyId: string,
-  quantity: number
+  quantity: number,
+  userId = DEFAULT_USER_ID
 ): Promise<CartSnapshot> {
   const product = await getExternalProductById(productId);
   if (!product) {
@@ -99,9 +210,9 @@ export async function addCartItem(
   }
   const variety = product.varieties.find((v) => v.id === varietyId) ?? product.varieties[0];
   const safeQty = Math.max(1, Math.min(99, Math.floor(quantity || 1)));
-  const lineId = `${product.id}::${variety.id}`;
+  const lineId = makeCartLineId(userId, product.id, variety.id);
 
-  const currentItems = await dbGetCartItems();
+  const currentItems = await dbGetCartItems(userId);
   const existing = currentItems.find((item) => item.id === lineId);
 
   const nextLine: CartLineItem = existing
@@ -125,21 +236,22 @@ export async function addCartItem(
         inStock: product.inStock,
       };
 
-  await dbUpsertCartItem(nextLine);
-  const updated = await dbGetCartItems();
+  await dbUpsertCartItem(userId, nextLine);
+  const updated = await dbGetCartItems(userId);
   return buildCartSnapshot(updated);
 }
 
 export async function addCartItemsBatch(
-  requests: Array<{ productId: string; varietyId?: string; quantity?: number }>
+  requests: Array<{ productId: string; varietyId?: string; quantity?: number }>,
+  userId = DEFAULT_USER_ID
 ): Promise<{ cart: CartSnapshot; addedCount: number }> {
   if (requests.length === 0) {
-    const current = await dbGetCartItems();
+    const current = await dbGetCartItems(userId);
     return { cart: buildCartSnapshot(current), addedCount: 0 };
   }
 
   const [currentItems, resolvedProducts] = await Promise.all([
-    dbGetCartItems(),
+    dbGetCartItems(userId),
     Promise.all(requests.map((req) => getExternalProductById(req.productId))),
   ]);
 
@@ -156,7 +268,7 @@ export async function addCartItemsBatch(
       (req.varietyId ? product.varieties.find((v) => v.id === req.varietyId) : undefined) ??
       product.varieties[0];
     const safeQty = Math.max(1, Math.min(99, Math.floor(req.quantity ?? 1)));
-    const lineId = `${product.id}::${variety.id}`;
+    const lineId = makeCartLineId(userId, product.id, variety.id);
 
     const existing = byLineId.get(lineId);
     const nextLine: CartLineItem = existing
@@ -189,17 +301,23 @@ export async function addCartItemsBatch(
     .map((id) => byLineId.get(id))
     .filter((line): line is CartLineItem => Boolean(line));
 
-  await dbUpsertCartItemsBatch(linesToUpsert);
-  const updated = await dbGetCartItems();
+  await dbUpsertCartItemsBatch(userId, linesToUpsert);
+  const updated = await dbGetCartItems(userId);
   return { cart: buildCartSnapshot(updated), addedCount };
 }
 
-export async function addActiveBuildToCartBatch(): Promise<{
+export async function addActiveBuildToCartBatch(
+  userId = DEFAULT_USER_ID,
+  sessionId = DEFAULT_CHAT_SESSION_ID
+): Promise<{
   cart: CartSnapshot;
   addedCount: number;
   buildName: string;
 }> {
-  const [build, currentItems] = await Promise.all([dbGetActiveBuild(), dbGetCartItems()]);
+  const [build, currentItems] = await Promise.all([
+    dbGetActiveBuild(userId, sessionId),
+    dbGetCartItems(userId),
+  ]);
   const slotItems = Object.values(build.slots).filter(
     (item): item is PcBuildSlotItem => Boolean(item)
   );
@@ -224,7 +342,7 @@ export async function addActiveBuildToCartBatch(): Promise<{
       undefined;
 
     const varietyId = variety?.id ?? slotItem.varietyId ?? "standard";
-    const lineId = `${slotItem.productId}::${varietyId}`;
+    const lineId = makeCartLineId(userId, slotItem.productId, varietyId);
     const existing = byLineId.get(lineId);
 
     const nextLine: CartLineItem = existing
@@ -256,8 +374,8 @@ export async function addActiveBuildToCartBatch(): Promise<{
     .map((id) => byLineId.get(id))
     .filter((line): line is CartLineItem => Boolean(line));
 
-  await dbUpsertCartItemsBatch(linesToUpsert);
-  const updated = await dbGetCartItems();
+  await dbUpsertCartItemsBatch(userId, linesToUpsert);
+  const updated = await dbGetCartItems(userId);
   return {
     cart: buildCartSnapshot(updated),
     addedCount: slotItems.length,
@@ -267,35 +385,40 @@ export async function addActiveBuildToCartBatch(): Promise<{
 
 export async function updateCartItemQuantity(
   lineId: string,
-  quantity: number
+  quantity: number,
+  userId = DEFAULT_USER_ID
 ): Promise<CartSnapshot> {
   if (quantity <= 0) {
-    await dbDeleteCartItem(lineId);
+    await dbDeleteCartItem(userId, lineId);
   } else {
-    const items = await dbGetCartItems();
+    const items = await dbGetCartItems(userId);
     const existing = items.find((item) => item.id === lineId);
     if (existing) {
-      await dbUpsertCartItem({
+      await dbUpsertCartItem(userId, {
         ...existing,
         quantity: Math.min(99, Math.floor(quantity)),
       });
     }
   }
-  const updated = await dbGetCartItems();
+  const updated = await dbGetCartItems(userId);
   return buildCartSnapshot(updated);
 }
 
-export async function removeCartItem(lineId: string): Promise<CartSnapshot> {
-  await dbDeleteCartItem(lineId);
-  const updated = await dbGetCartItems();
+export async function removeCartItem(
+  lineId: string,
+  userId = DEFAULT_USER_ID
+): Promise<CartSnapshot> {
+  await dbDeleteCartItem(userId, lineId);
+  const updated = await dbGetCartItems(userId);
   return buildCartSnapshot(updated);
 }
 
 export async function createOrderFromCart(
   shippingMethod: "express" | "nextday",
-  promoApplied = false
+  promoApplied = false,
+  userId = DEFAULT_USER_ID
 ): Promise<{ order: PurchaseOrder; cart: CartSnapshot }> {
-  const items = await dbGetCartItems();
+  const items = await dbGetCartItems(userId);
   if (items.length === 0) {
     throw new Error("Cannot place an order with an empty cart.");
   }
@@ -320,68 +443,102 @@ export async function createOrderFromCart(
     items: items.map((item) => `${item.quantity}× ${item.varietyLabel}`),
   };
 
-  await dbInsertOrder(order);
-  await dbClearCart();
-  const emptyCart = await dbGetCartItems();
+  await dbInsertOrder(userId, order);
+  await dbClearCart(userId);
+  const emptyCart = await dbGetCartItems(userId);
 
   return { order, cart: buildCartSnapshot(emptyCart) };
 }
 
 /* --------------------------------- PROFILE --------------------------------- */
 
-export async function getProfileSnapshot(): Promise<ProfileSnapshot> {
-  const [profile, orders] = await Promise.all([dbGetProfile(), dbGetOrders()]);
+export async function getProfileSnapshot(
+  userId = DEFAULT_USER_ID,
+  isAuthenticated = false,
+  authUser?: AuthUser | null
+): Promise<ProfileSnapshot> {
+  if (!isAuthenticated) {
+    return {
+      profile: {
+        name: "Tài khoản Khách (Guest)",
+        email: "Chưa đăng nhập — dữ liệu chỉ giữ trong phiên hiện tại",
+        phone: "",
+        avatarInitials: "GK",
+        memberSince: String(new Date().getFullYear()),
+        payment: {
+          brand: "Chưa lưu",
+          last4: "0000",
+          expiry: "--/--",
+          billingZip: "",
+        },
+      },
+      orders: [],
+    };
+  }
+
+  const [profile, orders] = await Promise.all([
+    dbGetProfile(userId, authUser ?? undefined),
+    dbGetOrders(userId),
+  ]);
   return { profile, orders };
 }
 
-export async function updateProfile(nextProfile: UserProfileData): Promise<UserProfileData> {
-  const current = await dbGetProfile();
-  const initials = nextProfile.name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
+export async function updateProfile(
+  nextProfile: UserProfileData,
+  userId = DEFAULT_USER_ID
+): Promise<UserProfileData> {
+  const current = await dbGetProfile(userId);
+  const avatarInitials = makeAvatarInitials(nextProfile.name);
 
   const merged: UserProfileData = {
     ...current,
     ...nextProfile,
-    avatarInitials: initials || current.avatarInitials || "CF",
+    avatarInitials,
     payment: {
       ...current.payment,
       ...nextProfile.payment,
     },
   };
 
-  return dbUpsertProfile(merged);
+  return dbUpsertProfile(userId, merged);
 }
 
-/* ---------------------------- PC BUILD & HEALTH ---------------------------- */
+/* ----------------------- SESSION-SCOPED PC BUILD & HEALTH ----------------------- */
 
-export async function getActiveBuild(): Promise<PcBuildDraft> {
-  return dbGetActiveBuild();
+export async function getActiveBuild(
+  userId = DEFAULT_USER_ID,
+  sessionId = DEFAULT_CHAT_SESSION_ID
+): Promise<PcBuildDraft> {
+  return dbGetActiveBuild(userId, sessionId);
 }
 
-export async function saveActiveBuild(payload: {
-  name?: string;
-  budget?: number;
-  slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>;
-}): Promise<PcBuildDraft> {
-  const current = await dbGetActiveBuild();
-  return dbSaveActiveBuild({
-    id: current.id,
+export async function saveActiveBuild(
+  payload: {
+    name?: string;
+    budget?: number;
+    slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>;
+  },
+  userId = DEFAULT_USER_ID,
+  sessionId = DEFAULT_CHAT_SESSION_ID
+): Promise<PcBuildDraft> {
+  const current = await dbGetActiveBuild(userId, sessionId);
+  return dbSaveActiveBuild(userId, sessionId, {
     name: payload.name ?? current.name,
     budget: payload.budget ?? current.budget,
     slots: payload.slots,
   });
 }
 
-export async function swapBuildSlotPart(payload: {
-  slot: PcBuildSlotKey;
-  productId: string | null;
-  varietyId?: string;
-}): Promise<PcBuildDraft> {
-  const current = await dbGetActiveBuild();
+export async function swapBuildSlotPart(
+  payload: {
+    slot: PcBuildSlotKey;
+    productId: string | null;
+    varietyId?: string;
+  },
+  userId = DEFAULT_USER_ID,
+  sessionId = DEFAULT_CHAT_SESSION_ID
+): Promise<PcBuildDraft> {
+  const current = await dbGetActiveBuild(userId, sessionId);
   const nextSlots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>> = { ...current.slots };
 
   if (!payload.productId) {
@@ -411,21 +568,19 @@ export async function swapBuildSlotPart(payload: {
     };
   }
 
-  return dbSaveActiveBuild({
-    id: current.id,
+  return dbSaveActiveBuild(userId, sessionId, {
     name: current.name,
     budget: current.budget,
     slots: nextSlots,
   });
 }
 
-export async function clearActiveBuild(): Promise<PcBuildDraft> {
-  const empty = createEmptyBuildDraft();
-  return dbSaveActiveBuild({
-    id: empty.id,
-    name: empty.name,
-    slots: {},
-  });
+export async function clearActiveBuild(
+  userId = DEFAULT_USER_ID,
+  sessionId = DEFAULT_CHAT_SESSION_ID
+): Promise<PcBuildDraft> {
+  await dbDeleteSessionBuild(userId, sessionId);
+  return createEmptyBuildDraft("Custom PC Build", undefined, makeSessionBuildId(userId, sessionId));
 }
 
 export function evaluateBuildCompatibility(

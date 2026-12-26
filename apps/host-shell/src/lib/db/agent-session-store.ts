@@ -1,8 +1,8 @@
+import { DEFAULT_CHAT_SESSION_ID } from "@repo/core-shared";
 import type { AgentMfeContext } from "../ai/system-prompt";
 import { getSupabaseClient } from "./supabase-client";
 
 const DEFAULT_USER_ID = "default-user";
-const DEFAULT_SESSION_ID = "celeste-default-session";
 
 export type StoredSessionContext = AgentMfeContext & {
   sessionTitle?: string;
@@ -11,6 +11,7 @@ export type StoredSessionContext = AgentMfeContext & {
 
 export interface StoredAgentSession {
   id: string;
+  userId: string;
   title?: string;
   messages: unknown[];
   context: StoredSessionContext;
@@ -65,10 +66,7 @@ function truncateText(text: string, maxLen: number): string {
   return `${compact.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
-function deriveSessionTitle(
-  messages: unknown[],
-  context?: AgentMfeContext & { sessionTitle?: string }
-): string {
+function deriveSessionTitle(messages: unknown[], context?: StoredSessionContext): string {
   if (context?.sessionTitle && context.sessionTitle.trim()) {
     return truncateText(context.sessionTitle, 52);
   }
@@ -123,9 +121,10 @@ export function extractProposedBuildNames(messages: unknown[]): string[] {
   return Array.from(names);
 }
 
-function emptySession(sessionId: string): StoredAgentSession {
+function emptySession(userId: string, sessionId: string): StoredAgentSession {
   return {
     id: sessionId,
+    userId,
     title: "Cuộc trò chuyện mới",
     messages: [],
     context: {},
@@ -133,11 +132,14 @@ function emptySession(sessionId: string): StoredAgentSession {
   };
 }
 
-export async function dbListAgentSessions(limit = 25): Promise<AgentSessionSummary[]> {
+export async function dbListAgentSessions(
+  userId = DEFAULT_USER_ID,
+  limit = 25
+): Promise<AgentSessionSummary[]> {
   const supabase = getSupabaseClient();
   if (!supabase) {
     return Array.from(getSessionMap().values())
-      .filter((s) => s.messages.length > 0)
+      .filter((s) => s.userId === userId && s.messages.length > 0)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, limit)
       .map(toSummary);
@@ -145,14 +147,14 @@ export async function dbListAgentSessions(limit = 25): Promise<AgentSessionSumma
 
   const { data, error } = await supabase
     .from("agent_sessions")
-    .select("id, messages, context, updated_at")
-    .eq("user_id", DEFAULT_USER_ID)
+    .select("id, user_id, messages, context, updated_at")
+    .eq("user_id", userId)
     .order("updated_at", { ascending: false })
     .limit(limit);
 
   if (error || !data) {
     return Array.from(getSessionMap().values())
-      .filter((s) => s.messages.length > 0)
+      .filter((s) => s.userId === userId && s.messages.length > 0)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, limit)
       .map(toSummary);
@@ -161,10 +163,11 @@ export async function dbListAgentSessions(limit = 25): Promise<AgentSessionSumma
   return data
     .map((row) => {
       const messages = Array.isArray(row.messages) ? row.messages : [];
-      const context = (row.context ?? {}) as AgentMfeContext & { sessionTitle?: string };
+      const context = (row.context ?? {}) as StoredSessionContext;
       const updatedAt = String(row.updated_at ?? new Date().toISOString());
       return toSummary({
         id: String(row.id),
+        userId,
         title: deriveSessionTitle(messages, context),
         messages,
         context,
@@ -175,28 +178,34 @@ export async function dbListAgentSessions(limit = 25): Promise<AgentSessionSumma
 }
 
 export async function dbGetAgentSession(
-  sessionId = DEFAULT_SESSION_ID
+  userId = DEFAULT_USER_ID,
+  sessionId = DEFAULT_CHAT_SESSION_ID
 ): Promise<StoredAgentSession> {
   const supabase = getSupabaseClient();
   if (!supabase) {
-    return getSessionMap().get(sessionId) ?? emptySession(sessionId);
+    const hit = getSessionMap().get(sessionId);
+    if (hit && hit.userId === userId) return hit;
+    return emptySession(userId, sessionId);
   }
 
   const { data, error } = await supabase
     .from("agent_sessions")
     .select("*")
     .eq("id", sessionId)
-    .eq("user_id", DEFAULT_USER_ID)
+    .eq("user_id", userId)
     .maybeSingle();
 
   if (error || !data) {
-    return getSessionMap().get(sessionId) ?? emptySession(sessionId);
+    const hit = getSessionMap().get(sessionId);
+    if (hit && hit.userId === userId) return hit;
+    return emptySession(userId, sessionId);
   }
 
   const messages = Array.isArray(data.messages) ? data.messages : [];
-  const context = (data.context ?? {}) as AgentMfeContext & { sessionTitle?: string };
+  const context = (data.context ?? {}) as StoredSessionContext;
   return {
     id: String(data.id),
+    userId,
     title: deriveSessionTitle(messages, context),
     messages,
     context,
@@ -205,12 +214,14 @@ export async function dbGetAgentSession(
 }
 
 export async function dbSaveAgentSession(params: {
+  userId?: string;
   sessionId?: string;
   messages: unknown[];
   context?: StoredSessionContext;
 }): Promise<StoredAgentSession> {
-  const id = params.sessionId ?? DEFAULT_SESSION_ID;
-  const cappedMessages = params.messages.slice(-50); // cap stored history to latest 50 messages
+  const userId = params.userId ?? DEFAULT_USER_ID;
+  const id = params.sessionId ?? DEFAULT_CHAT_SESSION_ID;
+  const cappedMessages = params.messages.slice(-50);
   const title = deriveSessionTitle(cappedMessages, params.context);
   const mergedContext: StoredSessionContext = {
     ...(params.context ?? {}),
@@ -219,6 +230,7 @@ export async function dbSaveAgentSession(params: {
 
   const session: StoredAgentSession = {
     id,
+    userId,
     title,
     messages: cappedMessages,
     context: mergedContext,
@@ -232,7 +244,7 @@ export async function dbSaveAgentSession(params: {
     const { error } = await supabase.from("agent_sessions").upsert(
       {
         id: session.id,
-        user_id: DEFAULT_USER_ID,
+        user_id: userId,
         messages: session.messages,
         context: session.context,
         updated_at: session.updatedAt,
@@ -248,10 +260,14 @@ export async function dbSaveAgentSession(params: {
 }
 
 export async function dbClearAgentSession(
-  sessionId = DEFAULT_SESSION_ID
+  userId = DEFAULT_USER_ID,
+  sessionId = DEFAULT_CHAT_SESSION_ID
 ): Promise<StoredAgentSession> {
-  getSessionMap().delete(sessionId);
-  const cleared = emptySession(sessionId);
+  const hit = getSessionMap().get(sessionId);
+  if (hit && hit.userId === userId) {
+    getSessionMap().delete(sessionId);
+  }
+  const cleared = emptySession(userId, sessionId);
 
   const supabase = getSupabaseClient();
   if (supabase) {
@@ -259,8 +275,30 @@ export async function dbClearAgentSession(
       .from("agent_sessions")
       .delete()
       .eq("id", sessionId)
-      .eq("user_id", DEFAULT_USER_ID);
+      .eq("user_id", userId);
   }
 
   return cleared;
+}
+
+/**
+ * Transfers 100% of a guest's chat sessions to the authenticated member on login/register
+ * so the user's open conversation and history are completely preserved.
+ */
+export async function dbTransferGuestSessions(guestId: string, userId: string): Promise<void> {
+  if (!guestId || !guestId.startsWith("guest-") || guestId === userId) return;
+
+  for (const session of getSessionMap().values()) {
+    if (session.userId === guestId) {
+      session.userId = userId;
+    }
+  }
+
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    await supabase
+      .from("agent_sessions")
+      .update({ user_id: userId })
+      .eq("user_id", guestId);
+  }
 }
