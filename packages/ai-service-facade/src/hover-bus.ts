@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BUILD_UPDATED_EVENT, type HardwareSpecs } from "@repo/core-shared";
+import {
+  AUTH_UPDATED_EVENT,
+  BUILD_UPDATED_EVENT,
+  getIdentityHeaders,
+  type HardwareSpecs,
+} from "@repo/core-shared";
 import { broadcastMfeMessage, ensureMfeBridgeReplay } from "./mfe-bridge";
 
 export const PRODUCT_HOVER_EVENT = "coreforge:product-hover";
@@ -205,7 +210,11 @@ export function useProductHoverInsight(options: { enabled: boolean }): HoverInsi
       });
     };
     window.addEventListener(BUILD_UPDATED_EVENT, onBuildUpdated);
-    return () => window.removeEventListener(BUILD_UPDATED_EVENT, onBuildUpdated);
+    window.addEventListener(AUTH_UPDATED_EVENT, onBuildUpdated);
+    return () => {
+      window.removeEventListener(BUILD_UPDATED_EVENT, onBuildUpdated);
+      window.removeEventListener(AUTH_UPDATED_EVENT, onBuildUpdated);
+    };
   }, []);
 
   useEffect(() => {
@@ -316,7 +325,11 @@ export function useProductHoverInsight(options: { enabled: boolean }): HoverInsi
           try {
             const res = await fetch("/api/agent/hover-insight", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              credentials: "include",
+              headers: {
+                "Content-Type": "application/json",
+                ...getIdentityHeaders(),
+              },
               signal: controller.signal,
               body: JSON.stringify({
                 targetProduct: product,
@@ -362,7 +375,11 @@ export function useProductHoverInsight(options: { enabled: boolean }): HoverInsi
                 try {
                   const batchRes = await fetch("/api/agent/hover-insight", {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    credentials: "include",
+                    headers: {
+                      "Content-Type": "application/json",
+                      ...getIdentityHeaders(),
+                    },
                     signal: batchController.signal,
                     body: JSON.stringify({
                       targetProduct: product,

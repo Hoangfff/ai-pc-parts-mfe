@@ -209,3 +209,17 @@ export interface SourcesHealthReport {
   persistenceBackend: "supabase-postgres" | "ephemeral-memory";
   sources: SourceHealthEntry[];
 }
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  avatarInitials: string;
+  createdAt: string;
+}
+
+export interface AuthSessionSnapshot {
+  authenticated: boolean;
+  user: AuthUser | null;
+  guestId?: string;
+}

@@ -7,6 +7,7 @@ export type MfeBridgeMessageType =
   | "agent-action"
   | "cart-updated"
   | "build-updated"
+  | "auth-updated"
   | "mfe-navigate"
   | "mfe-context"
   | "mfe-ping-ready";
@@ -117,6 +118,13 @@ export function ensureMfeBridgeReplay(): void {
       case "build-updated":
         window.dispatchEvent(
           new CustomEvent("coreforge:build-updated", {
+            detail: envelope.payload,
+          })
+        );
+        break;
+      case "auth-updated":
+        window.dispatchEvent(
+          new CustomEvent("coreforge:auth-updated", {
             detail: envelope.payload,
           })
         );

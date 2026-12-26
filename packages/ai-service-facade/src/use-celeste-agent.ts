@@ -3,15 +3,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { BUILD_UPDATED_EVENT } from "@repo/core-shared";
+import {
+  AUTH_UPDATED_EVENT,
+  BUILD_UPDATED_EVENT,
+  DEFAULT_CHAT_SESSION_ID,
+  generateChatSessionId,
+  getActiveChatSessionId,
+  getIdentityHeaders,
+  setActiveChatSessionId,
+  type AuthSessionSnapshot,
+} from "@repo/core-shared";
 import {
   dispatchAgentAction,
   type AgentMfeContext,
   type AgentReasoningMode,
 } from "./action-bus";
-
-const DEFAULT_SESSION_ID = "celeste-default-session";
-const ACTIVE_SESSION_STORAGE_KEY = "coreforge_active_session_id";
+import { broadcastMfeMessage, ensureMfeBridgeReplay } from "./mfe-bridge";
 
 export interface AgentSessionSummary {
   id: string;
@@ -26,33 +33,15 @@ export interface UseCelesteAgentOptions {
   sessionId?: string;
 }
 
-function generateNewSessionId(): string {
-  const rand = Math.random().toString(36).slice(2, 7);
-  return `celeste-${Date.now()}-${rand}`;
-}
-
-function readStoredActiveSessionId(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const val = window.localStorage.getItem(ACTIVE_SESSION_STORAGE_KEY);
-    return val && val.trim() ? val.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
-function persistActiveSessionId(sessionId: string): void {
+function notifySessionBuildChanged(): void {
   if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, sessionId);
-  } catch {
-    // ignore storage errors
-  }
+  window.dispatchEvent(new CustomEvent(BUILD_UPDATED_EVENT, { detail: {} }));
+  broadcastMfeMessage("build-updated", {});
 }
 
 export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
   const [activeSessionId, setActiveSessionId] = useState<string>(
-    options.sessionId ?? DEFAULT_SESSION_ID
+    options.sessionId ?? DEFAULT_CHAT_SESSION_ID
   );
   const [hasResolvedInitialSession, setHasResolvedInitialSession] = useState<boolean>(
     Boolean(options.sessionId)
@@ -69,17 +58,17 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
   const modeRef = useRef<AgentReasoningMode>(mode);
   const dispatchedToolCallsRef = useRef<Set<string>>(new Set());
 
-  // Restore last active session ID across MFE zones on client mount
+  // Resolve ephemeral per-tab session ID on client mount
   useEffect(() => {
+    ensureMfeBridgeReplay();
     if (options.sessionId) {
+      setActiveChatSessionId(options.sessionId);
       setActiveSessionId(options.sessionId);
       setHasResolvedInitialSession(true);
       return;
     }
-    const stored = readStoredActiveSessionId();
-    if (stored) {
-      setActiveSessionId(stored);
-    }
+    const resolved = getActiveChatSessionId();
+    setActiveSessionId(resolved);
     setHasResolvedInitialSession(true);
   }, [options.sessionId]);
 
@@ -94,7 +83,10 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
   const refreshSessions = useCallback(async () => {
     setIsLoadingSessions(true);
     try {
-      const res = await fetch("/api/agent/session?list=true");
+      const res = await fetch("/api/agent/session?list=true", {
+        credentials: "include",
+        headers: getIdentityHeaders(),
+      });
       if (!res.ok) return;
       const data = (await res.json()) as { sessions?: AgentSessionSummary[] };
       if (Array.isArray(data.sessions)) {
@@ -115,6 +107,8 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
     () =>
       new DefaultChatTransport({
         api: "/api/agent/chat",
+        credentials: "include",
+        headers: () => getIdentityHeaders(activeSessionId),
         body: () => ({
           context: contextRef.current,
           mode: modeRef.current,
@@ -154,7 +148,11 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
     const loadSession = async (isPoll = false) => {
       try {
         const res = await fetch(
-          `/api/agent/session?sessionId=${encodeURIComponent(activeSessionId)}`
+          `/api/agent/session?sessionId=${encodeURIComponent(activeSessionId)}`,
+          {
+            credentials: "include",
+            headers: getIdentityHeaders(activeSessionId),
+          }
         );
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as {
@@ -218,7 +216,11 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
     const timer = setTimeout(() => {
       fetch("/api/agent/session", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          ...getIdentityHeaders(activeSessionId),
+        },
         body: JSON.stringify({
           sessionId: activeSessionId,
           messages: chat.messages,
@@ -297,11 +299,12 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
   const createNewSession = useCallback(() => {
     chat.stop();
     setFriendlyError(null);
-    const nextId = generateNewSessionId();
-    persistActiveSessionId(nextId);
+    const nextId = generateChatSessionId();
+    setActiveChatSessionId(nextId);
     dispatchedToolCallsRef.current.clear();
     chat.setMessages([]);
     setActiveSessionId(nextId);
+    notifySessionBuildChanged();
   }, [chat]);
 
   const switchSession = useCallback(
@@ -309,11 +312,34 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
       if (!targetSessionId || targetSessionId === activeSessionId) return;
       chat.stop();
       setFriendlyError(null);
-      persistActiveSessionId(targetSessionId);
+      setActiveChatSessionId(targetSessionId);
       setActiveSessionId(targetSessionId);
+      notifySessionBuildChanged();
     },
     [activeSessionId, chat]
   );
+
+  // Preserve open chat messages seamlessly on login/register; start fresh on logout
+  useEffect(() => {
+    const onAuthUpdated = (event: Event) => {
+      const custom = event as CustomEvent<AuthSessionSnapshot>;
+      if (!custom.detail) return;
+      if (custom.detail.authenticated) {
+        // Keep current activeSessionId & messages 100% untouched; just pull merged history list
+        void refreshSessions();
+      } else {
+        // Logged out -> fresh clean guest session
+        const nextId = getActiveChatSessionId();
+        chat.stop();
+        dispatchedToolCallsRef.current.clear();
+        chat.setMessages([]);
+        setSessions([]);
+        setActiveSessionId(nextId);
+      }
+    };
+    window.addEventListener(AUTH_UPDATED_EVENT, onAuthUpdated);
+    return () => window.removeEventListener(AUTH_UPDATED_EVENT, onAuthUpdated);
+  }, [chat, refreshSessions]);
 
   const deleteSession = useCallback(
     async (targetSessionId: string) => {
@@ -321,12 +347,16 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
       try {
         const res = await fetch(
           `/api/agent/session?sessionId=${encodeURIComponent(targetSessionId)}`,
-          { method: "DELETE" }
+          {
+            method: "DELETE",
+            credentials: "include",
+            headers: getIdentityHeaders(targetSessionId),
+          }
         );
         if (res.ok) {
           const data = (await res.json()) as { clearedActiveBuild?: boolean };
-          if (data?.clearedActiveBuild && typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent(BUILD_UPDATED_EVENT, { detail: {} }));
+          if (data?.clearedActiveBuild) {
+            notifySessionBuildChanged();
           }
         }
       } catch {
@@ -340,13 +370,15 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
         chat.stop();
         if (remaining.length > 0) {
           const fallbackId = remaining[0].id;
-          persistActiveSessionId(fallbackId);
+          setActiveChatSessionId(fallbackId);
           setActiveSessionId(fallbackId);
+          notifySessionBuildChanged();
         } else {
-          const freshId = generateNewSessionId();
-          persistActiveSessionId(freshId);
+          const freshId = generateChatSessionId();
+          setActiveChatSessionId(freshId);
           chat.setMessages([]);
           setActiveSessionId(freshId);
+          notifySessionBuildChanged();
         }
       }
     },
