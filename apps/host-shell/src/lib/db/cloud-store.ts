@@ -132,6 +132,49 @@ export async function dbUpsertCartItem(item: CartLineItem): Promise<void> {
   }
 }
 
+export async function dbUpsertCartItemsBatch(items: CartLineItem[]): Promise<void> {
+  if (items.length === 0) return;
+
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    const state = getEphemeralState();
+    for (const item of items) {
+      const idx = state.cart.findIndex((x) => x.id === item.id);
+      if (idx >= 0) {
+        state.cart[idx] = item;
+      } else {
+        state.cart.push(item);
+      }
+    }
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const rows = items.map((item) => ({
+    id: item.id,
+    user_id: DEFAULT_USER_ID,
+    product_id: item.productId,
+    variety_id: item.varietyId,
+    variety_label: item.varietyLabel,
+    brand: item.brand,
+    accent_label: item.accentLabel,
+    title: item.title,
+    model_number: item.modelNumber,
+    unit_price: item.unitPrice,
+    original_price: item.originalPrice ?? null,
+    quantity: item.quantity,
+    seller: item.seller,
+    in_stock: item.inStock,
+    updated_at: now,
+  }));
+
+  const { error } = await supabase.from("cart_items").upsert(rows, { onConflict: "id" });
+
+  if (error) {
+    throw new Error(`Supabase batch cart upsert failed: ${error.message}`);
+  }
+}
+
 export async function dbDeleteCartItem(lineId: string): Promise<void> {
   const supabase = getSupabaseClient();
   if (!supabase) {

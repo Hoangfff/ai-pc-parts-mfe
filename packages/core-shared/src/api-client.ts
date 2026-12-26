@@ -168,6 +168,27 @@ export async function addToCartApi(payload: {
   return snapshot;
 }
 
+export interface CartBatchResult extends CartSnapshot {
+  alreadyExecuted?: boolean;
+  addedCount?: number;
+  buildName?: string;
+  message?: string;
+}
+
+export async function addBuildToCartBatchApi(payload: {
+  actionId?: string;
+  fromActiveBuild?: boolean;
+  items?: Array<{ productId: string; varietyId?: string; quantity?: number }>;
+}): Promise<CartBatchResult> {
+  const result = await requestJson<CartBatchResult>("/api/cart/batch", {
+    method: "POST",
+    keepalive: true,
+    body: JSON.stringify(payload),
+  });
+  notifyCartUpdated(result);
+  return result;
+}
+
 export async function updateCartItemApi(lineId: string, quantity: number): Promise<CartSnapshot> {
   const snapshot = await requestJson<CartSnapshot>("/api/cart", {
     method: "PATCH",

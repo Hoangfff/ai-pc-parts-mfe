@@ -27,6 +27,7 @@ import {
   dbInsertOrder,
   dbSaveActiveBuild,
   dbUpsertCartItem,
+  dbUpsertCartItemsBatch,
   dbUpsertProfile,
 } from "./db/cloud-store";
 import { getPersistenceBackendName } from "./db/supabase-client";
@@ -62,6 +63,7 @@ export async function listProducts(filters: {
   sub?: string;
   q?: string;
   limit?: number;
+  sort?: "price-asc" | "price-desc";
 }): Promise<{ products: CatalogProduct[]; usedBackup: boolean }> {
   return searchExternalProducts(filters);
 }
@@ -126,6 +128,141 @@ export async function addCartItem(
   await dbUpsertCartItem(nextLine);
   const updated = await dbGetCartItems();
   return buildCartSnapshot(updated);
+}
+
+export async function addCartItemsBatch(
+  requests: Array<{ productId: string; varietyId?: string; quantity?: number }>
+): Promise<{ cart: CartSnapshot; addedCount: number }> {
+  if (requests.length === 0) {
+    const current = await dbGetCartItems();
+    return { cart: buildCartSnapshot(current), addedCount: 0 };
+  }
+
+  const [currentItems, resolvedProducts] = await Promise.all([
+    dbGetCartItems(),
+    Promise.all(requests.map((req) => getExternalProductById(req.productId))),
+  ]);
+
+  const byLineId = new Map<string, CartLineItem>(currentItems.map((item) => [item.id, { ...item }]));
+  const touchedIds = new Set<string>();
+  let addedCount = 0;
+
+  for (let i = 0; i < requests.length; i++) {
+    const req = requests[i];
+    const product = resolvedProducts[i];
+    if (!product) continue;
+
+    const variety =
+      (req.varietyId ? product.varieties.find((v) => v.id === req.varietyId) : undefined) ??
+      product.varieties[0];
+    const safeQty = Math.max(1, Math.min(99, Math.floor(req.quantity ?? 1)));
+    const lineId = `${product.id}::${variety.id}`;
+
+    const existing = byLineId.get(lineId);
+    const nextLine: CartLineItem = existing
+      ? {
+          ...existing,
+          quantity: Math.min(99, existing.quantity + safeQty),
+        }
+      : {
+          id: lineId,
+          productId: product.id,
+          varietyId: variety.id,
+          varietyLabel: variety.label,
+          brand: product.brand.toUpperCase(),
+          accentLabel: product.accentLabel,
+          title: product.title,
+          modelNumber: variety.modelNumber,
+          unitPrice: variety.price,
+          originalPrice: variety.originalPrice,
+          quantity: safeQty,
+          seller: product.seller,
+          inStock: product.inStock,
+        };
+
+    byLineId.set(lineId, nextLine);
+    touchedIds.add(lineId);
+    addedCount += safeQty;
+  }
+
+  const linesToUpsert = Array.from(touchedIds)
+    .map((id) => byLineId.get(id))
+    .filter((line): line is CartLineItem => Boolean(line));
+
+  await dbUpsertCartItemsBatch(linesToUpsert);
+  const updated = await dbGetCartItems();
+  return { cart: buildCartSnapshot(updated), addedCount };
+}
+
+export async function addActiveBuildToCartBatch(): Promise<{
+  cart: CartSnapshot;
+  addedCount: number;
+  buildName: string;
+}> {
+  const [build, currentItems] = await Promise.all([dbGetActiveBuild(), dbGetCartItems()]);
+  const slotItems = Object.values(build.slots).filter(
+    (item): item is PcBuildSlotItem => Boolean(item)
+  );
+
+  if (slotItems.length === 0) {
+    throw new Error("Chưa có linh kiện nào trong bản nháp PC Build.");
+  }
+
+  const resolvedProducts = await Promise.all(
+    slotItems.map((slotItem) => getExternalProductById(slotItem.productId).catch(() => undefined))
+  );
+
+  const byLineId = new Map<string, CartLineItem>(currentItems.map((item) => [item.id, { ...item }]));
+  const touchedIds = new Set<string>();
+
+  for (let i = 0; i < slotItems.length; i++) {
+    const slotItem = slotItems[i];
+    const product = resolvedProducts[i];
+    const variety =
+      (product &&
+        (product.varieties.find((v) => v.id === slotItem.varietyId) ?? product.varieties[0])) ||
+      undefined;
+
+    const varietyId = variety?.id ?? slotItem.varietyId ?? "standard";
+    const lineId = `${slotItem.productId}::${varietyId}`;
+    const existing = byLineId.get(lineId);
+
+    const nextLine: CartLineItem = existing
+      ? {
+          ...existing,
+          quantity: Math.min(99, existing.quantity + 1),
+        }
+      : {
+          id: lineId,
+          productId: slotItem.productId,
+          varietyId,
+          varietyLabel: variety?.label ?? slotItem.varietyLabel ?? slotItem.title,
+          brand: (product?.brand ?? slotItem.brand ?? "COREFORGE").toUpperCase(),
+          accentLabel: product?.accentLabel ?? slotItem.accentLabel ?? "PART",
+          title: product?.title ?? slotItem.title,
+          modelNumber: variety?.modelNumber ?? slotItem.modelNumber ?? "N/A",
+          unitPrice: variety?.price ?? slotItem.price,
+          originalPrice: variety?.originalPrice,
+          quantity: 1,
+          seller: product?.seller ?? "Open Hardware Network",
+          inStock: product?.inStock ?? true,
+        };
+
+    byLineId.set(lineId, nextLine);
+    touchedIds.add(lineId);
+  }
+
+  const linesToUpsert = Array.from(touchedIds)
+    .map((id) => byLineId.get(id))
+    .filter((line): line is CartLineItem => Boolean(line));
+
+  await dbUpsertCartItemsBatch(linesToUpsert);
+  const updated = await dbGetCartItems();
+  return {
+    cart: buildCartSnapshot(updated),
+    addedCount: slotItems.length,
+    buildName: build.name,
+  };
 }
 
 export async function updateCartItemQuantity(

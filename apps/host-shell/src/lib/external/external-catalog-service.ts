@@ -26,7 +26,13 @@ function tagSeedBackup(products: CatalogProduct[]): CatalogProduct[] {
 
 function filterProductsList(
   products: CatalogProduct[],
-  filters: { category?: string; sub?: string; q?: string; limit?: number }
+  filters: {
+    category?: string;
+    sub?: string;
+    q?: string;
+    limit?: number;
+    sort?: "price-asc" | "price-desc";
+  }
 ): CatalogProduct[] {
   const query = filters.q?.trim().toLowerCase() ?? "";
   const filtered = products.filter((product) => {
@@ -48,6 +54,12 @@ function filterProductsList(
     return true;
   });
 
+  if (filters.sort === "price-asc") {
+    filtered.sort((a, b) => a.price - b.price);
+  } else if (filters.sort === "price-desc") {
+    filtered.sort((a, b) => b.price - a.price);
+  }
+
   if (typeof filters.limit === "number" && filters.limit > 0) {
     return filtered.slice(0, filters.limit);
   }
@@ -67,6 +79,7 @@ export async function searchExternalProducts(filters: {
   sub?: string;
   q?: string;
   limit?: number;
+  sort?: "price-asc" | "price-desc";
 }): Promise<{ products: CatalogProduct[]; usedBackup: boolean }> {
   const targetCategories = filters.category ? [filters.category] : ALL_CATEGORY_IDS;
 
