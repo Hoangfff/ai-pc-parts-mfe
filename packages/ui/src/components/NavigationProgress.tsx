@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { requestZoneNavigation } from "@repo/ai-service-facade";
 import styles from "./NavigationProgress.module.css";
 
 const NAV_START_EVENT = "coreforge:nav-start";
@@ -29,6 +30,9 @@ export function doneNavigationProgress(): void {
 
 export function navigateWithProgress(href: string): void {
   if (typeof window === "undefined") return;
+  if (requestZoneNavigation(href)) {
+    return;
+  }
   const target = new URL(href, window.location.origin);
   const isSameUrl =
     target.pathname === window.location.pathname && target.search === window.location.search;
@@ -131,8 +135,19 @@ export function NavigationProgress() {
       try {
         const dest = new URL(anchor.href, window.location.origin);
         if (dest.origin !== window.location.origin) return;
-        const currentPathAndQuery = window.location.pathname + window.location.search;
         const nextPathAndQuery = dest.pathname + dest.search;
+
+        // If Persistent App Shell is active in this window, intercept all internal zone links smoothly (0 reload!)
+        const globalShell = window as unknown as {
+          __coreforgeShellNavigate?: (targetHref: string) => void;
+        };
+        if (typeof globalShell.__coreforgeShellNavigate === "function") {
+          event.preventDefault();
+          globalShell.__coreforgeShellNavigate(nextPathAndQuery);
+          return;
+        }
+
+        const currentPathAndQuery = window.location.pathname + window.location.search;
         if (nextPathAndQuery !== currentPathAndQuery) {
           startNavigationProgress();
         }

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { ensureMfeBridgeReplay } from "@repo/ai-service-facade";
 import { NavigationProgress, navigateWithProgress } from "./NavigationProgress";
 import styles from "./SiteHeader.module.css";
 
@@ -35,6 +36,7 @@ export function SiteHeader({
 
   useEffect(() => {
     let active = true;
+    ensureMfeBridgeReplay();
     fetch("/api/cart")
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { totalCount?: number } | null) => {

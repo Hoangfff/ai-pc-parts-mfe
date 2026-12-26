@@ -1,0 +1,56 @@
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-base);
+}
+
+.workspace {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  min-height: calc(100vh - 122px);
+}
+
+.viewport {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.homeWrap {
+  max-width: 1600px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.mfeFrame {
+  width: 100%;
+  height: calc(100vh - 122px);
+  border: none;
+  background-color: var(--bg-base);
+  display: block;
+}
+
+.zoneLoadingBar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--color-primary), var(--color-accent), #fde047);
+  z-index: 15;
+  animation: zonePulse 1s ease-in-out infinite;
+}
+
+@keyframes zonePulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}

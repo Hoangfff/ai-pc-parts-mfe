@@ -1,5 +1,5 @@
-import { HostHomeShell } from "../components/HostHomeShell";
+import { PersistentAppShell } from "../components/PersistentAppShell";
 
 export default function HomePage() {
-  return <HostHomeShell />;
+  return <PersistentAppShell />;
 }
