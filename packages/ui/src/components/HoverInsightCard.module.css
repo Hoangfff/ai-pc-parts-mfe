@@ -1,18 +1,23 @@
 .dock {
   margin: 0 0.75rem 0.6rem;
-  padding: 0.65rem 0.75rem;
+  padding: 0.7rem 0.8rem;
   border-radius: var(--radius-md);
-  background: linear-gradient(160deg, rgba(66, 12, 12, 0.96) 0%, rgba(17, 17, 24, 0.98) 100%);
+  background: linear-gradient(160deg, rgba(66, 12, 12, 0.97) 0%, rgba(17, 17, 24, 0.99) 100%);
   border: 1px solid rgba(217, 160, 0, 0.55);
   box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.55), 0 0 12px rgba(217, 160, 0, 0.14);
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  font-size: 0.73rem;
+  gap: 0.42rem;
+  font-size: 0.74rem;
   color: var(--text-primary);
   animation: peekFadeIn 0.16s ease-out;
-  max-height: 280px;
+  max-height: 40vh;
   overflow-y: auto;
+}
+
+.dockPinned {
+  border-color: var(--color-accent);
+  box-shadow: 0 -6px 28px rgba(0, 0, 0, 0.65), 0 0 16px rgba(217, 160, 0, 0.28);
 }
 
 @keyframes peekFadeIn {
@@ -31,6 +36,35 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.4rem;
+}
+
+.headerControls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  flex-shrink: 0;
+}
+
+.miniBtn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.72rem;
+  padding: 0.12rem 0.28rem;
+  border-radius: 5px;
+  line-height: 1.2;
+}
+
+.miniBtn:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.miniBtnActive {
+  color: var(--color-accent);
+  border-color: rgba(217, 160, 0, 0.45);
+  background: rgba(217, 160, 0, 0.14);
 }
 
 .eyebrow {
@@ -79,11 +113,39 @@
 }
 
 .compatBanner {
-  padding: 0.35rem 0.5rem;
+  padding: 0.38rem 0.5rem;
   border-radius: 6px;
   font-size: 0.7rem;
   font-weight: 600;
   line-height: 1.35;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.compatText {
+  flex: 1;
+  min-width: 0;
+}
+
+.clearBuildBtn {
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: inherit;
+  border-radius: 5px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 0.14rem 0.36rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.clearBuildBtn:hover {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fecaca;
 }
 
 .compatOk {

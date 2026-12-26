@@ -7,7 +7,8 @@ export const PRODUCT_HOVER_EVENT = "coreforge:product-hover";
 
 const INSTANT_DELAY_MS = 200;
 const AI_BATCH_DELAY_MS = 750;
-const LEAVE_GRACE_MS = 220;
+const PRODUCT_LEAVE_GRACE_MS = 650; // Enough time to move pointer smoothly from product card -> chat popup
+const CARD_LEAVE_GRACE_MS = 260;
 
 export interface HoverProductPayload {
   id: string;
@@ -47,7 +48,11 @@ export type HoverBusEvent =
   | {
       type: "LEAVE";
       productId: string;
-    };
+    }
+  | { type: "CARD_ENTER" }
+  | { type: "CARD_LEAVE" }
+  | { type: "TOGGLE_PIN" }
+  | { type: "DISMISS" };
 
 export interface HoverInsightState {
   product: HoverProductPayload;
@@ -55,6 +60,7 @@ export interface HoverInsightState {
   aiInsight: AiExpertInsight | null;
   isLoadingInstant: boolean;
   isLoadingAi: boolean;
+  pinned: boolean;
   sourceBadge: "instant-cache" | "batch-ai" | "rules-only";
   batchPrefetchedCount: number;
   rateLimited: boolean;
@@ -64,23 +70,44 @@ export interface HoverInsightState {
 const clientAiCache = new Map<string, AiExpertInsight>();
 const clientInstantCache = new Map<string, InstantHardwareAnalysis>();
 
+export function invalidateHoverInstantCache(): void {
+  clientInstantCache.clear();
+}
+
+function emitHoverBus(detail: HoverBusEvent): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<HoverBusEvent>(PRODUCT_HOVER_EVENT, { detail }));
+}
+
 export function emitProductHoverEnter(
   product: HoverProductPayload,
   batchSiblings?: HoverProductPayload[]
 ): void {
-  if (typeof window === "undefined") return;
-  const detail: HoverBusEvent = {
+  emitHoverBus({
     type: "ENTER",
     product,
     batchSiblings: batchSiblings?.slice(0, 8),
-  };
-  window.dispatchEvent(new CustomEvent<HoverBusEvent>(PRODUCT_HOVER_EVENT, { detail }));
+  });
 }
 
 export function emitProductHoverLeave(productId: string): void {
-  if (typeof window === "undefined") return;
-  const detail: HoverBusEvent = { type: "LEAVE", productId };
-  window.dispatchEvent(new CustomEvent<HoverBusEvent>(PRODUCT_HOVER_EVENT, { detail }));
+  emitHoverBus({ type: "LEAVE", productId });
+}
+
+export function emitHoverCardEnter(): void {
+  emitHoverBus({ type: "CARD_ENTER" });
+}
+
+export function emitHoverCardLeave(): void {
+  emitHoverBus({ type: "CARD_LEAVE" });
+}
+
+export function emitHoverTogglePin(): void {
+  emitHoverBus({ type: "TOGGLE_PIN" });
+}
+
+export function emitHoverDismiss(): void {
+  emitHoverBus({ type: "DISMISS" });
 }
 
 export function subscribeProductHover(handler: (event: HoverBusEvent) => void): () => void {
@@ -111,6 +138,10 @@ export function useProductHoverInsight(options: { enabled: boolean }): HoverInsi
   const [state, setState] = useState<HoverInsightState | null>(null);
 
   const activeProductIdRef = useRef<string | null>(null);
+  const isPointerOnProductRef = useRef<boolean>(false);
+  const isPointerInCardRef = useRef<boolean>(false);
+  const pinnedRef = useRef<boolean>(false);
+
   const instantTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aiBatchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -131,10 +162,44 @@ export function useProductHoverInsight(options: { enabled: boolean }): HoverInsi
     }
   };
 
-  // Clear cached compatibility instant analyses whenever the active PC build changes
+  const cancelLeaveTimer = () => {
+    if (leaveTimerRef.current) {
+      clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+  };
+
+  const scheduleHideIfIdle = (delayMs: number) => {
+    cancelLeaveTimer();
+    if (pinnedRef.current || isPointerInCardRef.current || isPointerOnProductRef.current) {
+      return;
+    }
+    leaveTimerRef.current = setTimeout(() => {
+      if (pinnedRef.current || isPointerInCardRef.current || isPointerOnProductRef.current) {
+        return;
+      }
+      clearTimersAndAbort();
+      activeProductIdRef.current = null;
+      setState(null);
+    }, delayMs);
+  };
+
+  // Clear cached compatibility instant analyses whenever the active PC build changes or gets cleared
   useEffect(() => {
     const onBuildUpdated = () => {
       clientInstantCache.clear();
+      setState((prev) => {
+        if (!prev || !prev.instant) return prev;
+        return {
+          ...prev,
+          instant: {
+            ...prev.instant,
+            compatibilityStatus: "no_build",
+            compatibilitySummary:
+              "Chưa có cấu hình trong PC Builder — mở ✦ AI PC Builder để kiểm định tương thích tự động.",
+          },
+        };
+      });
     };
     window.addEventListener(BUILD_UPDATED_EVENT, onBuildUpdated);
     return () => window.removeEventListener(BUILD_UPDATED_EVENT, onBuildUpdated);
@@ -143,56 +208,99 @@ export function useProductHoverInsight(options: { enabled: boolean }): HoverInsi
   useEffect(() => {
     if (!enabled) {
       clearTimersAndAbort();
-      if (leaveTimerRef.current) {
-        clearTimeout(leaveTimerRef.current);
-        leaveTimerRef.current = null;
-      }
+      cancelLeaveTimer();
       activeProductIdRef.current = null;
+      isPointerOnProductRef.current = false;
+      isPointerInCardRef.current = false;
+      pinnedRef.current = false;
       setState(null);
       return;
     }
 
     const unsubscribe = subscribeProductHover((event) => {
-      if (event.type === "LEAVE") {
-        // Only schedule hide if leaving the currently active hovered product
-        if (activeProductIdRef.current !== event.productId) return;
+      if (event.type === "DISMISS") {
+        clearTimersAndAbort();
+        cancelLeaveTimer();
+        activeProductIdRef.current = null;
+        isPointerOnProductRef.current = false;
+        isPointerInCardRef.current = false;
+        pinnedRef.current = false;
+        setState(null);
+        return;
+      }
 
-        if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
-        leaveTimerRef.current = setTimeout(() => {
-          clearTimersAndAbort();
-          activeProductIdRef.current = null;
-          setState(null);
-        }, LEAVE_GRACE_MS);
+      if (event.type === "TOGGLE_PIN") {
+        pinnedRef.current = !pinnedRef.current;
+        if (pinnedRef.current) {
+          cancelLeaveTimer();
+        }
+        setState((prev) => (prev ? { ...prev, pinned: pinnedRef.current } : prev));
+        return;
+      }
+
+      if (event.type === "CARD_ENTER") {
+        isPointerInCardRef.current = true;
+        cancelLeaveTimer();
+        return;
+      }
+
+      if (event.type === "CARD_LEAVE") {
+        isPointerInCardRef.current = false;
+        scheduleHideIfIdle(CARD_LEAVE_GRACE_MS);
+        return;
+      }
+
+      if (event.type === "LEAVE") {
+        if (activeProductIdRef.current !== event.productId) return;
+        isPointerOnProductRef.current = false;
+        scheduleHideIfIdle(PRODUCT_LEAVE_GRACE_MS);
         return;
       }
 
       // event.type === "ENTER"
       const { product, batchSiblings } = event;
+      isPointerOnProductRef.current = true;
+      cancelLeaveTimer();
 
-      if (leaveTimerRef.current) {
-        clearTimeout(leaveTimerRef.current);
-        leaveTimerRef.current = null;
-      }
-
-      // Ignore redundant re-enter on the same already-active product
+      // Ignore redundant re-enter on the same already-active product (e.g. moving onto "Add to cart" button inside card)
       if (activeProductIdRef.current === product.id) return;
 
+      // Hovering a brand-new product cleanly switches focus (and releases any old pin)
       clearTimersAndAbort();
+      pinnedRef.current = false;
       activeProductIdRef.current = product.id;
 
-      // Progressive Reveal Step 1 (200ms): Tầng 0 Deterministic Engine + L1 Client Cache (<5ms!)
+      // Progressive Reveal Step 1 (200ms): instant cache hit or single smooth fetch lifecycle
       instantTimerRef.current = setTimeout(() => {
         if (activeProductIdRef.current !== product.id) return;
 
         const cachedAi = clientAiCache.get(product.id) ?? null;
         const cachedInstant = clientInstantCache.get(product.id) ?? null;
 
+        // Fast path: BOTH instant & AI insight are already in L1 client cache -> 0 network, 0 loading flicker!
+        if (cachedInstant && cachedAi) {
+          setState({
+            product,
+            instant: cachedInstant,
+            aiInsight: cachedAi,
+            isLoadingInstant: false,
+            isLoadingAi: false,
+            pinned: pinnedRef.current,
+            sourceBadge: "instant-cache",
+            batchPrefetchedCount: clientAiCache.size,
+            rateLimited: false,
+          });
+          return;
+        }
+
+        // Keep one unified loading state until AI is resolved (eliminates "double fetch" visual jump!)
         setState({
           product,
           instant: cachedInstant,
           aiInsight: cachedAi,
           isLoadingInstant: !cachedInstant,
-          isLoadingAi: false,
+          isLoadingAi: !cachedAi,
+          pinned: pinnedRef.current,
           sourceBadge: cachedAi ? "instant-cache" : "rules-only",
           batchPrefetchedCount: cachedAi ? clientAiCache.size : 0,
           rateLimited: false,
@@ -231,7 +339,9 @@ export function useProductHoverInsight(options: { enabled: boolean }): HoverInsi
               instant: data.instant,
               aiInsight: resolvedAi,
               isLoadingInstant: false,
-              isLoadingAi: false,
+              // Stay smoothly in loading state if AI batch is still pending, so UI doesn't toggle off->on!
+              isLoadingAi: !resolvedAi,
+              pinned: pinnedRef.current,
               sourceBadge: resolvedAi ? "instant-cache" : "rules-only",
               batchPrefetchedCount: Object.keys(data.batchAiInsights ?? {}).length,
               rateLimited: Boolean(data.meta?.rateLimited),
@@ -242,10 +352,6 @@ export function useProductHoverInsight(options: { enabled: boolean }): HoverInsi
               aiBatchTimerRef.current = setTimeout(async () => {
                 if (activeProductIdRef.current !== product.id) return;
                 if (clientAiCache.has(product.id)) return;
-
-                setState((prev) =>
-                  prev && prev.product.id === product.id ? { ...prev, isLoadingAi: true } : prev
-                );
 
                 const batchController = new AbortController();
                 abortControllerRef.current = batchController;
@@ -264,7 +370,7 @@ export function useProductHoverInsight(options: { enabled: boolean }): HoverInsi
                   if (!batchRes.ok) return;
                   const batchData = (await batchRes.json()) as HoverApiResponse;
 
-                  // Always cache the whole prefetched batch even if user moved mouse right before response arrived!
+                  // Always cache the whole prefetched batch even if pointer moved right before response arrived
                   if (batchData.batchAiInsights) {
                     for (const [pid, insight] of Object.entries(batchData.batchAiInsights)) {
                       clientAiCache.set(pid, insight);
@@ -280,6 +386,7 @@ export function useProductHoverInsight(options: { enabled: boolean }): HoverInsi
                     aiInsight: finalAi,
                     isLoadingInstant: false,
                     isLoadingAi: false,
+                    pinned: pinnedRef.current,
                     sourceBadge: finalAi
                       ? batchData.meta?.cacheHit
                         ? "instant-cache"
@@ -289,7 +396,6 @@ export function useProductHoverInsight(options: { enabled: boolean }): HoverInsi
                     rateLimited: Boolean(batchData.meta?.rateLimited),
                   });
                 } catch {
-                  // Aborted or offline — keep Tầng 0 clean without showing red errors
                   if (activeProductIdRef.current === product.id) {
                     setState((prev) =>
                       prev && prev.product.id === product.id
@@ -301,7 +407,13 @@ export function useProductHoverInsight(options: { enabled: boolean }): HoverInsi
               }, Math.max(150, AI_BATCH_DELAY_MS - INSTANT_DELAY_MS));
             }
           } catch {
-            // Aborted or offline
+            if (activeProductIdRef.current === product.id) {
+              setState((prev) =>
+                prev && prev.product.id === product.id
+                  ? { ...prev, isLoadingInstant: false, isLoadingAi: false }
+                  : prev
+              );
+            }
           }
         };
 
@@ -312,10 +424,7 @@ export function useProductHoverInsight(options: { enabled: boolean }): HoverInsi
     return () => {
       unsubscribe();
       clearTimersAndAbort();
-      if (leaveTimerRef.current) {
-        clearTimeout(leaveTimerRef.current);
-        leaveTimerRef.current = null;
-      }
+      cancelLeaveTimer();
     };
   }, [enabled]);
 

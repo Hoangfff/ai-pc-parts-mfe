@@ -1,13 +1,21 @@
 "use client";
 
-import React from "react";
-import type { HoverInsightState } from "@repo/ai-service-facade";
+import React, { useState } from "react";
+import {
+  emitHoverCardEnter,
+  emitHoverCardLeave,
+  emitHoverDismiss,
+  emitHoverTogglePin,
+  invalidateHoverInstantCache,
+  type HoverInsightState,
+} from "@repo/ai-service-facade";
+import { clearBuildDraftApi } from "@repo/core-shared";
 import { Badge } from "./Badge";
 import styles from "./HoverInsightCard.module.css";
 
 export function HoverInsightCard({ state }: { state: HoverInsightState }) {
-  const { product, instant, aiInsight, isLoadingInstant, isLoadingAi, sourceBadge, batchPrefetchedCount } =
-    state;
+  const { product, instant, aiInsight, isLoadingInstant, isLoadingAi, pinned } = state;
+  const [isClearingBuild, setIsClearingBuild] = useState(false);
 
   const compatClass =
     instant?.compatibilityStatus === "compatible"
@@ -18,27 +26,57 @@ export function HoverInsightCard({ state }: { state: HoverInsightState }) {
           ? styles.compatWarn
           : styles.compatNeutral;
 
+  const hasActiveBuildContext =
+    Boolean(instant) && instant?.compatibilityStatus !== "no_build";
+
+  const handleClearBuildContext = async () => {
+    if (isClearingBuild) return;
+    setIsClearingBuild(true);
+    try {
+      invalidateHoverInstantCache();
+      await clearBuildDraftApi();
+    } catch {
+      // ignore offline clear error
+    } finally {
+      setIsClearingBuild(false);
+    }
+  };
+
   return (
-    <div className={styles.dock} role="status" aria-live="polite">
+    <div
+      className={`${styles.dock} ${pinned ? styles.dockPinned : ""}`}
+      role="status"
+      aria-live="polite"
+      onMouseEnter={emitHoverCardEnter}
+      onMouseLeave={emitHoverCardLeave}
+    >
       <div className={styles.header}>
         <span className={styles.eyebrow}>
-          <span className={styles.sparkle}>✦</span> AI Live Peek
+          <span className={styles.sparkle}>✦</span> Góc nhìn nhanh từ Celeste
         </span>
-        <Badge
-          variant={
-            sourceBadge === "instant-cache"
-              ? "success"
-              : sourceBadge === "batch-ai"
-                ? "accent"
-                : "neutral"
-          }
-        >
-          {sourceBadge === "instant-cache"
-            ? "⚡ Cache 0ms"
-            : sourceBadge === "batch-ai"
-              ? `✦ Batch AI${batchPrefetchedCount > 1 ? ` (${batchPrefetchedCount})` : ""}`
-              : "⚡ Rule Engine"}
-        </Badge>
+        <div className={styles.headerControls}>
+          <Badge variant={aiInsight ? "accent" : "neutral"}>
+            {aiInsight ? "✦ Celeste AI" : "✦ Phân tích nhanh"}
+          </Badge>
+          <button
+            type="button"
+            className={`${styles.miniBtn} ${pinned ? styles.miniBtnActive : ""}`}
+            onClick={emitHoverTogglePin}
+            title={pinned ? "Bỏ ghim khung thông tin" : "Ghim khung thông tin này lại"}
+            aria-pressed={pinned}
+          >
+            📌
+          </button>
+          <button
+            type="button"
+            className={styles.miniBtn}
+            onClick={emitHoverDismiss}
+            title="Đóng nhanh"
+            aria-label="Đóng khung xem nhanh"
+          >
+            ✕
+          </button>
+        </div>
       </div>
 
       <div className={styles.productRow}>
@@ -49,12 +87,23 @@ export function HoverInsightCard({ state }: { state: HoverInsightState }) {
       </div>
 
       {isLoadingInstant && !instant ? (
-        <div className={styles.loadingLine}>Đang kiểm định tương thích &amp; phân khúc...</div>
+        <div className={styles.loadingLine}>✦ Celeste đang xem thông tin sản phẩm...</div>
       ) : (
         instant && (
           <div className={styles.sectionStack}>
             <div className={`${styles.compatBanner} ${compatClass}`}>
-              {instant.compatibilitySummary}
+              <span className={styles.compatText}>{instant.compatibilitySummary}</span>
+              {hasActiveBuildContext && (
+                <button
+                  type="button"
+                  className={styles.clearBuildBtn}
+                  disabled={isClearingBuild}
+                  onClick={() => void handleClearBuildContext()}
+                  title="Xóa cấu hình PC Builder cũ đang dùng để đối chiếu"
+                >
+                  {isClearingBuild ? "..." : "✕ Bỏ"}
+                </button>
+              )}
             </div>
             <div className={styles.metaRow}>
               <span className={styles.tierChip}>🎯 {instant.tierLabel}</span>
@@ -80,7 +129,7 @@ export function HoverInsightCard({ state }: { state: HoverInsightState }) {
         </div>
       ) : isLoadingAi ? (
         <div className={styles.loadingLine}>
-          <span className={styles.sparkle}>✦</span> Đang kéo nhận xét chuyên gia theo mẻ (tiết kiệm quota)...
+          <span className={styles.sparkle}>✦</span> Celeste đang phân tích sâu hơn...
         </div>
       ) : (
         instant &&
@@ -94,7 +143,9 @@ export function HoverInsightCard({ state }: { state: HoverInsightState }) {
       )}
 
       <div className={styles.hintFooter}>
-        Thông tin tạm thời ngoài màn hình • Tự ẩn khi rời chuột khỏi sản phẩm
+        {pinned
+          ? "Đã ghim khung thông tin • Bấm 📌 hoặc ✕ để đóng"
+          : "Di chuột vào khung này để cuộn đọc • Tự ẩn khi rời ra ngoài"}
       </div>
     </div>
   );
