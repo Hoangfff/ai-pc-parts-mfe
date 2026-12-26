@@ -120,12 +120,18 @@ export function SiteHeader({
           </button>
 
           <div className={styles.utilities}>
-            <a href="/profile" className={styles.iconBtn} aria-label="Account">
+            <a href="/profile" className={styles.iconBtn} aria-label="Account" title="Account & Orders">
               👤
             </a>
-            <a href="/checkout" className={styles.iconBtn} aria-label="Shopping Cart">
-              🛒
-              {liveCartCount > 0 && <span className={styles.cartBadge}>{liveCartCount}</span>}
+            <a
+              href="/checkout"
+              className={styles.cartPillBtn}
+              aria-label="Shopping Cart and Checkout"
+              title="Cart & Checkout"
+            >
+              <span>🛒</span>
+              <span className={styles.cartPillLabel}>Cart</span>
+              {liveCartCount > 0 && <span className={styles.cartBadgeInline}>{liveCartCount}</span>}
             </a>
           </div>
         </div>
@@ -149,11 +155,8 @@ export function SiteHeader({
           <a href="/shopping?category=storage" className={styles.subNavItem}>
             Storage &amp; SSDs
           </a>
-          <a href="/builder" className={styles.subNavItem} style={{ color: "var(--color-accent)", fontWeight: 700 }}>
-            ✦ AI PC Builder
-          </a>
-          <a href="/checkout" className={`${styles.subNavItem} ${styles.subNavBusiness}`}>
-            CART &amp; CHECKOUT ▸
+          <a href="/builder" className={`${styles.subNavItem} ${styles.subNavBusiness}`}>
+            ✦ AI PC Builder ▸
           </a>
         </nav>
       </header>

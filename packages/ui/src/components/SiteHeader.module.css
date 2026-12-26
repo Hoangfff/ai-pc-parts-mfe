@@ -182,6 +182,47 @@
   padding: 0 4px;
 }
 
+.cartPillBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(217, 160, 0, 0.45);
+  color: var(--text-primary);
+  height: 36px;
+  padding: 0 0.85rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.cartPillBtn:hover {
+  border-color: var(--color-accent);
+  background: rgba(217, 160, 0, 0.16);
+  color: var(--color-accent);
+}
+
+.cartPillLabel {
+  line-height: 1;
+}
+
+.cartBadgeInline {
+  background-color: var(--color-accent);
+  color: var(--color-accent-text);
+  font-size: 0.68rem;
+  font-weight: 800;
+  min-width: 19px;
+  height: 19px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+}
+
 .subNav {
   display: flex;
   align-items: center;
