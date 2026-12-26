@@ -1,4 +1,5 @@
 import type {
+  AuthSessionSnapshot,
   CartSnapshot,
   CatalogProduct,
   CategorySummary,
@@ -7,6 +8,12 @@ import type {
   SubCategory,
   UserProfileData,
 } from "./types";
+import {
+  getIdentityHeaders,
+  getOrCreateGuestId,
+  notifyAuthUpdated,
+  resetGuestId,
+} from "./auth-identity";
 
 export const CART_UPDATED_EVENT = "coreforge:cart-updated";
 
@@ -20,15 +27,23 @@ function notifyCartUpdated(snapshot: CartSnapshot): void {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
+    credentials: "include",
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...getIdentityHeaders(),
       ...(init?.headers ?? {}),
     },
   });
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
-    throw new Error(errorBody?.error ?? `API Error (${response.status}) on ${url}`);
+    const err = new Error(errorBody?.error ?? `API Error (${response.status}) on ${url}`) as Error & {
+      status?: number;
+      code?: string;
+    };
+    err.status = response.status;
+    err.code = typeof errorBody?.code === "string" ? errorBody.code : undefined;
+    throw err;
   }
   return response.json() as Promise<T>;
 }
@@ -123,4 +138,56 @@ export async function updateProfileApi(profile: UserProfileData): Promise<{ prof
     method: "PUT",
     body: JSON.stringify(profile),
   });
+}
+
+export async function fetchAuthMe(): Promise<AuthSessionSnapshot> {
+  return requestJson<AuthSessionSnapshot>("/api/auth/me");
+}
+
+export async function registerApi(payload: {
+  name: string;
+  email: string;
+  password: string;
+}): Promise<AuthSessionSnapshot & { cart?: CartSnapshot }> {
+  const res = await requestJson<AuthSessionSnapshot & { cart?: CartSnapshot }>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({
+      ...payload,
+      guestId: getOrCreateGuestId(),
+    }),
+  });
+  notifyAuthUpdated({ authenticated: res.authenticated, user: res.user });
+  if (res.cart) notifyCartUpdated(res.cart);
+  return res;
+}
+
+export async function loginApi(payload: {
+  email: string;
+  password: string;
+}): Promise<AuthSessionSnapshot & { cart?: CartSnapshot }> {
+  const res = await requestJson<AuthSessionSnapshot & { cart?: CartSnapshot }>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({
+      ...payload,
+      guestId: getOrCreateGuestId(),
+    }),
+  });
+  notifyAuthUpdated({ authenticated: res.authenticated, user: res.user });
+  if (res.cart) notifyCartUpdated(res.cart);
+  return res;
+}
+
+export async function logoutApi(): Promise<AuthSessionSnapshot> {
+  const res = await requestJson<AuthSessionSnapshot>("/api/auth/logout", {
+    method: "POST",
+  });
+  const nextGuestId = resetGuestId();
+  const snapshot: AuthSessionSnapshot = {
+    authenticated: false,
+    user: null,
+    guestId: nextGuestId,
+  };
+  notifyAuthUpdated(snapshot);
+  notifyCartUpdated({ items: [], totalCount: 0, subtotal: 0 });
+  return snapshot;
 }

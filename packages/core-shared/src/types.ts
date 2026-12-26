@@ -94,3 +94,17 @@ export interface ProfileSnapshot {
   profile: UserProfileData;
   orders: PurchaseOrder[];
 }
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  avatarInitials: string;
+  createdAt: string;
+}
+
+export interface AuthSessionSnapshot {
+  authenticated: boolean;
+  user: AuthUser | null;
+  guestId?: string;
+}
