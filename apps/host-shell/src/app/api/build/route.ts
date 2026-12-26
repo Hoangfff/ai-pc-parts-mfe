@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { PcBuildSlotItem, PcBuildSlotKey } from "@repo/core-shared";
+import { resolveRequestIdentity } from "../../../lib/auth/auth-service";
 import {
   clearActiveBuild,
   getActiveBuild,
@@ -20,13 +21,15 @@ const VALID_SLOTS: PcBuildSlotKey[] = [
   "case",
 ];
 
-export async function GET() {
-  const build = await getActiveBuild();
+export async function GET(request: NextRequest) {
+  const identity = await resolveRequestIdentity(request);
+  const build = await getActiveBuild(identity.userId, identity.sessionId);
   return NextResponse.json({ build });
 }
 
 export async function PUT(request: NextRequest) {
   try {
+    const identity = await resolveRequestIdentity(request);
     const body = (await request.json()) as {
       name?: string;
       budget?: number;
@@ -35,11 +38,15 @@ export async function PUT(request: NextRequest) {
     if (!body || typeof body.slots !== "object" || body.slots === null) {
       return NextResponse.json({ error: "slots object is required" }, { status: 400 });
     }
-    const build = await saveActiveBuild({
-      name: body.name,
-      budget: body.budget,
-      slots: body.slots,
-    });
+    const build = await saveActiveBuild(
+      {
+        name: body.name,
+        budget: body.budget,
+        slots: body.slots,
+      },
+      identity.userId,
+      identity.sessionId
+    );
     return NextResponse.json({ build });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to save PC build";
@@ -49,6 +56,7 @@ export async function PUT(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
+    const identity = await resolveRequestIdentity(request);
     const body = (await request.json()) as {
       slot?: PcBuildSlotKey;
       productId?: string | null;
@@ -60,11 +68,15 @@ export async function PATCH(request: NextRequest) {
         { status: 400 }
       );
     }
-    const build = await swapBuildSlotPart({
-      slot: body.slot,
-      productId: body.productId ?? null,
-      varietyId: body.varietyId,
-    });
+    const build = await swapBuildSlotPart(
+      {
+        slot: body.slot,
+        productId: body.productId ?? null,
+        varietyId: body.varietyId,
+      },
+      identity.userId,
+      identity.sessionId
+    );
     return NextResponse.json({ build });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to update build slot";
@@ -72,7 +84,8 @@ export async function PATCH(request: NextRequest) {
   }
 }
 
-export async function DELETE() {
-  const build = await clearActiveBuild();
+export async function DELETE(request: NextRequest) {
+  const identity = await resolveRequestIdentity(request);
+  const build = await clearActiveBuild(identity.userId, identity.sessionId);
   return NextResponse.json({ build });
 }

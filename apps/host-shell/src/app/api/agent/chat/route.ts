@@ -13,6 +13,7 @@ import {
   type AgentMfeContext,
 } from "../../../../lib/ai/system-prompt";
 import { createCelesteTools } from "../../../../lib/ai/tools";
+import { resolveRequestIdentity } from "../../../../lib/auth/auth-service";
 import { dbSaveAgentSession } from "../../../../lib/db/agent-session-store";
 import { getActiveBuild, getCartSnapshot } from "../../../../lib/server-store";
 
@@ -87,36 +88,37 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const identity = await resolveRequestIdentity(request, parsed.data.sessionId);
+    const sessionId = identity.sessionId;
+    const userId = identity.userId;
+
     const [modelMessages, cartSnapshot, activeBuild] = await Promise.all([
       normalizeIncomingMessages(parsed.data.messages),
-      getCartSnapshot().catch(() => undefined),
-      getActiveBuild().catch(() => undefined),
+      getCartSnapshot(userId).catch(() => undefined),
+      getActiveBuild(userId, sessionId).catch(() => undefined),
     ]);
 
     if (modelMessages.length === 0) {
       return NextResponse.json({ error: "No valid chat messages supplied" }, { status: 400 });
     }
 
-    const sessionId = parsed.data.sessionId?.trim() || undefined;
     const rawUiMessages = parsed.data.messages as UIMessage[];
     const mfeContext = (parsed.data.context ?? {}) as AgentMfeContext & {
       streamStatus?: "streaming" | "ready";
     };
 
     // Durable Persistence Step 1: persist the user's new question BEFORE streaming starts
-    // so even an abrupt hard F5 or client disconnect can never lose the prompt!
-    if (sessionId) {
-      await dbSaveAgentSession({
-        sessionId,
-        messages: rawUiMessages,
-        context: {
-          ...mfeContext,
-          streamStatus: "streaming",
-        },
-      }).catch(() => {
-        // Non-blocking safeguard
-      });
-    }
+    await dbSaveAgentSession({
+      userId,
+      sessionId,
+      messages: rawUiMessages,
+      context: {
+        ...mfeContext,
+        streamStatus: "streaming",
+      },
+    }).catch(() => {
+      // Non-blocking safeguard
+    });
 
     const system = buildCelesteSystemPrompt({
       mfeContext,
@@ -128,7 +130,7 @@ export async function POST(request: NextRequest) {
       model: resolved.model,
       system,
       messages: modelMessages,
-      tools: createCelesteTools(),
+      tools: createCelesteTools({ userId, sessionId }),
       stopWhen: stepCountIs(10),
     });
 
@@ -138,8 +140,8 @@ export async function POST(request: NextRequest) {
     return result.toUIMessageStreamResponse({
       originalMessages: rawUiMessages,
       onFinish: async ({ messages: finalMessages }) => {
-        if (!sessionId) return;
         await dbSaveAgentSession({
+          userId,
           sessionId,
           messages: finalMessages,
           context: {

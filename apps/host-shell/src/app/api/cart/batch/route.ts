@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveRequestIdentity } from "../../../../lib/auth/auth-service";
 import { getCached, setCached } from "../../../../lib/external/cache-service";
 import {
   addActiveBuildToCartBatch,
@@ -8,7 +9,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60; // 24 hours
+const IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60;
 
 interface BatchActionRecord {
   addedCount: number;
@@ -30,6 +31,7 @@ function getInFlightMap(): Map<string, Promise<BatchActionRecord>> {
 
 export async function POST(request: NextRequest) {
   try {
+    const identity = await resolveRequestIdentity(request);
     const body = (await request.json()) as {
       actionId?: string;
       fromActiveBuild?: boolean;
@@ -37,13 +39,12 @@ export async function POST(request: NextRequest) {
     };
 
     const actionId = typeof body.actionId === "string" ? body.actionId.trim() : "";
-    const cacheKey = actionId ? `cart:batch:action:${actionId}` : "";
+    const cacheKey = actionId ? `cart:batch:${identity.userId}:${actionId}` : "";
 
-    // 1. Check server-side idempotency cache (prevents duplicate adds on retries / double-clicks)
     if (cacheKey) {
       const existingRecord = await getCached<BatchActionRecord>(cacheKey);
       if (existingRecord) {
-        const currentCart = await getCartSnapshot();
+        const currentCart = await getCartSnapshot(identity.userId);
         return NextResponse.json({
           ...currentCart,
           alreadyExecuted: true,
@@ -53,11 +54,10 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      // If another request with the exact same actionId is already executing right now, await it
       const inFlight = getInFlightMap().get(cacheKey);
       if (inFlight) {
         const record = await inFlight;
-        const currentCart = await getCartSnapshot();
+        const currentCart = await getCartSnapshot(identity.userId);
         return NextResponse.json({
           ...currentCart,
           alreadyExecuted: true,
@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
 
     const executeBatch = async (): Promise<BatchActionRecord> => {
       if (body.fromActiveBuild) {
-        const result = await addActiveBuildToCartBatch();
+        const result = await addActiveBuildToCartBatch(identity.userId, identity.sessionId);
         const message = `Đã thêm toàn bộ ${result.addedCount} linh kiện của cấu hình "${result.buildName}" vào giỏ hàng.`;
         const record: BatchActionRecord = {
           addedCount: result.addedCount,
@@ -89,7 +89,7 @@ export async function POST(request: NextRequest) {
         throw new Error("Danh sách linh kiện cần thêm vào giỏ hàng đang trống.");
       }
 
-      const result = await addCartItemsBatch(items);
+      const result = await addCartItemsBatch(items, identity.userId);
       const message = `Đã thêm ${result.addedCount} sản phẩm vào giỏ hàng.`;
       const record: BatchActionRecord = {
         addedCount: result.addedCount,
@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
 
     try {
       const record = await runPromise;
-      const latestCart = await getCartSnapshot();
+      const latestCart = await getCartSnapshot(identity.userId);
       return NextResponse.json({
         ...latestCart,
         alreadyExecuted: false,
@@ -123,7 +123,8 @@ export async function POST(request: NextRequest) {
       }
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Không thể thêm bộ linh kiện vào giỏ hàng.";
+    const message =
+      err instanceof Error ? err.message : "Không thể thêm bộ linh kiện vào giỏ hàng.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

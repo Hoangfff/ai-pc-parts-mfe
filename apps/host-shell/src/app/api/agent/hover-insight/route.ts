@@ -7,6 +7,7 @@ import {
   getCachedAiInsightsBatch,
   type HoverProductInput,
 } from "../../../../lib/ai/hover-insight-engine";
+import { resolveRequestIdentity } from "../../../../lib/auth/auth-service";
 import { getActiveBuild } from "../../../../lib/server-store";
 
 export const dynamic = "force-dynamic";
@@ -66,9 +67,11 @@ export async function POST(request: NextRequest) {
     const batchList = Array.from(uniqueById.values());
     const batchIds = batchList.map((p) => p.id);
 
+    const identity = await resolveRequestIdentity(request);
+
     // 1. Always compute Tầng 0 (Deterministic Hardware Engine) + check 3-Tier Cache in parallel (0 tokens!)
     const [activeBuild, cachedMap] = await Promise.all([
-      getActiveBuild().catch(() => undefined),
+      getActiveBuild(identity.userId, identity.sessionId).catch(() => undefined),
       getCachedAiInsightsBatch(batchIds),
     ]);
 

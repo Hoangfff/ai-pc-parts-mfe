@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import type { AgentMfeContext } from "../../../../lib/ai/system-prompt";
+import { resolveRequestIdentity } from "../../../../lib/auth/auth-service";
 import {
   dbClearAgentSession,
   dbGetAgentSession,
   dbListAgentSessions,
   dbSaveAgentSession,
-  extractProposedBuildNames,
 } from "../../../../lib/db/agent-session-store";
-import { clearActiveBuild, getActiveBuild } from "../../../../lib/server-store";
+import { clearActiveBuild } from "../../../../lib/server-store";
 
 export const dynamic = "force-dynamic";
 
@@ -20,12 +20,14 @@ const SaveSessionSchema = z.object({
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
+  const sessionIdParam = searchParams.get("sessionId") ?? undefined;
+  const identity = await resolveRequestIdentity(request, sessionIdParam);
+
   if (searchParams.get("list") === "true") {
-    const sessions = await dbListAgentSessions(25);
+    const sessions = await dbListAgentSessions(identity.userId, 25);
     return NextResponse.json({ sessions });
   }
-  const sessionId = searchParams.get("sessionId") ?? undefined;
-  const session = await dbGetAgentSession(sessionId);
+  const session = await dbGetAgentSession(identity.userId, identity.sessionId);
   return NextResponse.json({ session });
 }
 
@@ -40,8 +42,10 @@ export async function PUT(request: NextRequest) {
       );
     }
 
+    const identity = await resolveRequestIdentity(request, parsed.data.sessionId);
     const session = await dbSaveAgentSession({
-      sessionId: parsed.data.sessionId,
+      userId: identity.userId,
+      sessionId: identity.sessionId,
       messages: parsed.data.messages,
       context: parsed.data.context as AgentMfeContext | undefined,
     });
@@ -53,31 +57,12 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const sessionId = request.nextUrl.searchParams.get("sessionId") ?? undefined;
+  const sessionIdParam = request.nextUrl.searchParams.get("sessionId") ?? undefined;
+  const identity = await resolveRequestIdentity(request, sessionIdParam);
 
-  const [existingSession, activeBuild] = await Promise.all([
-    dbGetAgentSession(sessionId).catch(() => null),
-    getActiveBuild().catch(() => null),
-  ]);
+  const session = await dbClearAgentSession(identity.userId, identity.sessionId);
+  // Session-scoped PC Build cleanup: deleting this chat session also removes its own PC build draft
+  await clearActiveBuild(identity.userId, identity.sessionId).catch(() => {});
 
-  const session = await dbClearAgentSession(sessionId);
-  const remainingSessions = await dbListAgentSessions(5).catch(() => []);
-
-  let clearedActiveBuild = false;
-  if (activeBuild && activeBuild.compatibility.filledSlots > 0) {
-    const proposedNames = existingSession
-      ? extractProposedBuildNames(existingSession.messages)
-      : [];
-    const buildBelongsToDeletedSession = proposedNames.some(
-      (n) => n.toLowerCase() === activeBuild.name.trim().toLowerCase()
-    );
-    const allSessionsDeleted = remainingSessions.length === 0;
-
-    if (buildBelongsToDeletedSession || allSessionsDeleted) {
-      await clearActiveBuild().catch(() => {});
-      clearedActiveBuild = true;
-    }
-  }
-
-  return NextResponse.json({ session, clearedActiveBuild });
+  return NextResponse.json({ session, clearedActiveBuild: true });
 }
