@@ -5,6 +5,7 @@ export { ToggleSwitch, type ToggleSwitchProps } from "./components/ToggleSwitch"
 export { StarRating, type StarRatingProps } from "./components/StarRating";
 export { SiteHeader, type SiteHeaderProps } from "./components/SiteHeader";
 export { ChatbotPanel, type ChatbotPanelProps } from "./components/ChatbotPanel";
+export { HoverInsightCard } from "./components/HoverInsightCard";
 export {
   BuildProposalCard,
   PrebuiltPcCard,

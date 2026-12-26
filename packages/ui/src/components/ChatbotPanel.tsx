@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import {
   useCelesteAgent,
+  useProductHoverInsight,
   type AgentAction,
   type AgentMfeContext,
 } from "@repo/ai-service-facade";
@@ -19,6 +20,7 @@ import {
   type BuildPerformanceSummary,
   type SearchPartPreview,
 } from "./AgentWidgets";
+import { HoverInsightCard } from "./HoverInsightCard";
 import styles from "./ChatbotPanel.module.css";
 
 export interface ChatbotPanelProps {
@@ -136,6 +138,9 @@ export function ChatbotPanel({
 }: ChatbotPanelProps) {
   const [input, setInput] = useState("");
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [hoverAiEnabled, setHoverAiEnabled] = useState(true);
+
+  const hoverInsight = useProductHoverInsight({ enabled: hoverAiEnabled });
 
   const mergedContext = useMemo<AgentMfeContext>(
     () => ({
@@ -204,6 +209,19 @@ export function ChatbotPanel({
               Deep
             </button>
           </div>
+          <button
+            type="button"
+            className={`${styles.headerBtn} ${hoverAiEnabled ? styles.headerBtnActive : ""}`}
+            onClick={() => setHoverAiEnabled((v) => !v)}
+            title={
+              hoverAiEnabled
+                ? "AI Hover Peek đang BẬT — rê chuột lên sản phẩm để xem phân tích nhanh (bấm để tắt)"
+                : "AI Hover Peek đang TẮT (bấm để bật)"
+            }
+            aria-pressed={hoverAiEnabled}
+          >
+            👁
+          </button>
           <button
             type="button"
             className={`${styles.headerBtn} ${isHistoryOpen ? styles.headerBtnActive : ""}`}
@@ -398,6 +416,8 @@ export function ChatbotPanel({
 
         {error && <div className={styles.errorBanner}>{error}</div>}
       </div>
+
+      {hoverInsight && <HoverInsightCard state={hoverInsight} />}
 
       <div className={styles.footer}>
         <div className={styles.inputBox}>
