@@ -16,7 +16,50 @@ const CATEGORY_TO_FILE: Record<string, string> = {
 };
 
 const DATASET_TTL_SECONDS = 60 * 60; // 60 minutes
-const MAX_ITEMS_PER_CATEGORY = 60;
+const MAX_ITEMS_PER_CATEGORY = 90;
+
+const MIN_REALISTIC_PRICE: Record<string, number> = {
+  cpus: 65,
+  gpus: 120,
+  motherboards: 55,
+  memory: 28,
+  storage: 32,
+  "power-supplies": 45,
+  cooling: 15,
+  cases: 38,
+};
+
+const MODERN_SOCKETS = new Set(["AM4", "AM5", "LGA 1700", "LGA 1851", "SP5", "LGA 4677"]);
+
+function normalizeKnownSocket(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const compact = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (compact === "AM4") return "AM4";
+  if (compact === "AM5") return "AM5";
+  if (compact === "LGA1700") return "LGA 1700";
+  if (compact === "LGA1851") return "LGA 1851";
+  if (compact === "SP5") return "SP5";
+  if (compact === "LGA4677") return "LGA 4677";
+  return undefined;
+}
+
+function isModernGpuChipset(name: string, chipset?: string): boolean {
+  const text = `${name} ${chipset ?? ""}`.toUpperCase();
+  return (
+    text.includes("RTX ") ||
+    text.includes("GTX 16") ||
+    text.includes("RX 5500") ||
+    text.includes("RX 5600") ||
+    text.includes("RX 5700") ||
+    text.includes("RX 6") ||
+    text.includes("RX 7") ||
+    text.includes("RX 8") ||
+    text.includes("RX 9") ||
+    text.includes("ARC A") ||
+    text.includes("ARC B") ||
+    text.includes("RADEON PRO")
+  );
+}
 
 type RawRecord = Record<string, unknown>;
 
@@ -92,23 +135,25 @@ function inferCpuSocket(name: string): string | undefined {
   if (lower.includes("ultra") && (lower.includes("285") || lower.includes("265") || lower.includes("245"))) {
     return "LGA 1851";
   }
-  if (lower.includes("i9-14") || lower.includes("i7-14") || lower.includes("i5-14") ||
-      lower.includes("i9-13") || lower.includes("i7-13") || lower.includes("i5-13") ||
-      lower.includes("i9-12") || lower.includes("i7-12") || lower.includes("i5-12")) {
+  if (lower.includes("i9-14") || lower.includes("i7-14") || lower.includes("i5-14") || lower.includes("i3-14") ||
+      lower.includes("i9-13") || lower.includes("i7-13") || lower.includes("i5-13") || lower.includes("i3-13") ||
+      lower.includes("i9-12") || lower.includes("i7-12") || lower.includes("i5-12") || lower.includes("i3-12")) {
     return "LGA 1700";
   }
   if (lower.includes("ryzen") && (lower.includes("9950") || lower.includes("9900") || lower.includes("9800") ||
       lower.includes("9700") || lower.includes("9600") || lower.includes("7950") ||
       lower.includes("7900") || lower.includes("7800") || lower.includes("7700") ||
-      lower.includes("7600") || lower.includes("8700") || lower.includes("8600"))) {
+      lower.includes("7600") || lower.includes("7500") || lower.includes("8700") || lower.includes("8600"))) {
     return "AM5";
   }
   if (lower.includes("ryzen") && (lower.includes("5950") || lower.includes("5900") || lower.includes("5800") ||
-      lower.includes("5700") || lower.includes("5600") || lower.includes("5500") || lower.includes("3600"))) {
+      lower.includes("5700") || lower.includes("5600") || lower.includes("5500") ||
+      lower.includes("4600") || lower.includes("4500") || lower.includes("4100") ||
+      lower.includes("3600") || lower.includes("3500") || lower.includes("3200") || lower.includes("3100"))) {
     return "AM4";
   }
-  if (lower.includes("epyc")) return "SP5";
-  if (lower.includes("xeon")) return "LGA 4677";
+  if (lower.includes("epyc") && (lower.includes("9") || lower.includes("8"))) return "SP5";
+  if (lower.includes("xeon w") || lower.includes("xeon gold") || lower.includes("xeon platinum")) return "LGA 4677";
   return undefined;
 }
 
@@ -139,15 +184,28 @@ function inferSubcategory(categoryId: string, name: string, raw: RawRecord): str
       if (socket.includes("str") || socket.includes("sp") || lower.includes("ws ") || lower.includes("workstation")) {
         return "server-mobo";
       }
-      if (socket.includes("am5") || socket.includes("am4") || lower.includes("b650") || lower.includes("x670") || lower.includes("x870") || lower.includes("b550")) {
+      if (
+        socket.includes("am5") ||
+        socket.includes("am4") ||
+        lower.includes("b650") ||
+        lower.includes("a620") ||
+        lower.includes("x670") ||
+        lower.includes("x870") ||
+        lower.includes("b550") ||
+        lower.includes("b450") ||
+        lower.includes("a520") ||
+        lower.includes("x570")
+      ) {
         return "amd-am5";
       }
       return "intel-lga";
 
-    case "memory":
+    case "memory": {
+      const speedArr = Array.isArray(raw.speed) ? raw.speed : [];
       if (lower.includes("ecc") || lower.includes("rdimm")) return "ecc-ram";
-      if (lower.includes("ddr4") || String(raw.speed ?? "").includes("4")) return "ddr4";
+      if (speedArr[0] === 4 || lower.includes("ddr4")) return "ddr4";
       return "ddr5";
+    }
 
     case "storage": {
       const iface = String(raw.interface ?? "").toLowerCase();
@@ -204,7 +262,9 @@ function buildSpecsDetail(categoryId: string, name: string, raw: RawRecord): Har
   switch (categoryId) {
     case "cpus":
       return {
-        socket: (typeof raw.socket === "string" ? raw.socket : undefined) ?? inferCpuSocket(name),
+        socket:
+          normalizeKnownSocket(typeof raw.socket === "string" ? raw.socket : undefined) ??
+          inferCpuSocket(name),
         tdpWatts: parseNumeric(raw.tdp) ?? 105,
         cores: parseNumeric(raw.core_count),
         boostClockGhz: parseNumeric(raw.boost_clock),
@@ -231,9 +291,9 @@ function buildSpecsDetail(categoryId: string, name: string, raw: RawRecord): Har
     }
 
     case "motherboards": {
-      const socket = typeof raw.socket === "string" ? raw.socket : undefined;
+      const socket = normalizeKnownSocket(typeof raw.socket === "string" ? raw.socket : undefined);
       const ramType: HardwareSpecs["ramType"] =
-        lower.includes("ddr4") || socket?.toUpperCase() === "AM4" ? "DDR4" : "DDR5";
+        lower.includes("ddr4") || socket === "AM4" ? "DDR4" : "DDR5";
       return {
         socket,
         ramType,
@@ -343,6 +403,48 @@ function buildHumanSpecs(categoryId: string, raw: RawRecord, detail: HardwareSpe
   return list.length > 0 ? list : ["Verified PC Hardware Specification"];
 }
 
+function isModernHardwareRecord(
+  categoryId: string,
+  name: string,
+  raw: RawRecord,
+  specsDetail: HardwareSpecs
+): boolean {
+  switch (categoryId) {
+    case "cpus":
+      return Boolean(specsDetail.socket && MODERN_SOCKETS.has(specsDetail.socket));
+    case "motherboards":
+      return Boolean(specsDetail.socket && MODERN_SOCKETS.has(specsDetail.socket));
+    case "gpus":
+      return (
+        isModernGpuChipset(name, specsDetail.chipset) &&
+        (specsDetail.vramGb ?? 0) >= 6
+      );
+    case "memory":
+      return (
+        (specsDetail.ramType === "DDR4" || specsDetail.ramType === "DDR5") &&
+        (specsDetail.capacityGb ?? 0) >= 16
+      );
+    case "storage": {
+      const cap = specsDetail.capacityGb ?? 0;
+      const iface = String(raw.interface ?? "").toLowerCase();
+      const formFactor = String(raw.form_factor ?? "").toLowerCase();
+      const isSsd =
+        iface.includes("pcie") ||
+        iface.includes("nvme") ||
+        formFactor.includes("m.2") ||
+        String(raw.type ?? "").toUpperCase() === "SSD";
+      return isSsd ? cap >= 500 : cap >= 2000;
+    }
+    case "power-supplies": {
+      const watts = specsDetail.psuWattage ?? 0;
+      const eff = String(raw.efficiency ?? "").toLowerCase();
+      return watts >= 500 && eff.length > 0;
+    }
+    default:
+      return true;
+  }
+}
+
 function normalizeRecord(categoryId: string, raw: RawRecord, idx: number): CatalogProduct | null {
   const name = typeof raw.name === "string" ? raw.name.trim() : "";
   const price = parseNumeric(raw.price);
@@ -351,6 +453,7 @@ function normalizeRecord(categoryId: string, raw: RawRecord, idx: number): Catal
   const brand = extractBrand(name);
   const subcategoryId = inferSubcategory(categoryId, name, raw);
   const specsDetail = buildSpecsDetail(categoryId, name, raw);
+  if (!isModernHardwareRecord(categoryId, name, raw, specsDetail)) return null;
   const specs = buildHumanSpecs(categoryId, raw, specsDetail);
   const id = `ext-${categoryId}-${slugify(name)}-${idx}`;
   const modelNumber = slugify(name).toUpperCase().slice(0, 16);
@@ -394,13 +497,55 @@ function normalizeRecord(categoryId: string, raw: RawRecord, idx: number): Catal
   };
 }
 
+function stratifiedPick(sortedItems: CatalogProduct[], targetCount: number): CatalogProduct[] {
+  if (sortedItems.length <= targetCount) return sortedItems;
+  if (targetCount <= 0) return [];
+
+  const pickedIndices = new Set<number>();
+  const n = sortedItems.length;
+
+  // Allocate ~45% to the budget (lowest-price) tier, ~35% mid tier, ~20% high tier
+  const budgetQuota = Math.max(1, Math.round(targetCount * 0.45));
+  const midQuota = Math.max(1, Math.round(targetCount * 0.35));
+  const highQuota = Math.max(0, targetCount - budgetQuota - midQuota);
+
+  const budgetEnd = Math.max(budgetQuota, Math.floor(n * 0.35));
+  const midEnd = Math.max(budgetEnd + midQuota, Math.floor(n * 0.8));
+
+  const pickRange = (start: number, end: number, count: number) => {
+    if (count <= 0 || start >= end) return;
+    const span = end - start;
+    if (span <= count) {
+      for (let i = start; i < end; i++) pickedIndices.add(i);
+      return;
+    }
+    for (let k = 0; k < count; k++) {
+      const idx = start + Math.floor((k * span) / count);
+      pickedIndices.add(Math.min(end - 1, idx));
+    }
+  };
+
+  pickRange(0, budgetEnd, budgetQuota);
+  pickRange(budgetEnd, midEnd, midQuota);
+  pickRange(midEnd, n, highQuota);
+
+  // Fill any remaining slots if rounding left fewer than targetCount
+  for (let i = 0; i < n && pickedIndices.size < targetCount; i++) {
+    pickedIndices.add(i);
+  }
+
+  return Array.from(pickedIndices)
+    .sort((a, b) => a - b)
+    .map((idx) => sortedItems[idx]);
+}
+
 export async function fetchCategoryFromRemoteDataset(
   categoryId: string
 ): Promise<CatalogProduct[]> {
   const filename = CATEGORY_TO_FILE[categoryId];
   if (!filename) return [];
 
-  const cacheKey = `ext:pc-part-dataset:${categoryId}`;
+  const cacheKey = `ext:pc-part-dataset:v3:${categoryId}`;
   const { data } = await getOrFetchCached<CatalogProduct[]>(
     cacheKey,
     DATASET_TTL_SECONDS,
@@ -415,20 +560,59 @@ export async function fetchCategoryFromRemoteDataset(
       const rawList = (await response.json()) as RawRecord[];
       if (!Array.isArray(rawList)) return [];
 
-      // Keep top priced records distributed across subcategories so every subcategory has coverage
-      const normalized: CatalogProduct[] = [];
-      const perSubCount = new Map<string, number>();
+      const minPrice = MIN_REALISTIC_PRICE[categoryId] ?? 10;
 
-      for (let i = 0; i < rawList.length && normalized.length < MAX_ITEMS_PER_CATEGORY; i++) {
+      // Normalize all valid priced records across the full dataset, grouped by subcategory
+      const bySub = new Map<string, CatalogProduct[]>();
+      for (let i = 0; i < rawList.length; i++) {
         const item = normalizeRecord(categoryId, rawList[i], i);
-        if (!item) continue;
-        const count = perSubCount.get(item.subcategoryId) ?? 0;
-        if (count >= 25) continue;
-        perSubCount.set(item.subcategoryId, count + 1);
-        normalized.push(item);
+        if (!item || item.price < minPrice) continue;
+        const bucket = bySub.get(item.subcategoryId);
+        if (bucket) {
+          bucket.push(item);
+        } else {
+          bySub.set(item.subcategoryId, [item]);
+        }
       }
 
-      return normalized;
+      const subKeys = Array.from(bySub.keys());
+      if (subKeys.length === 0) return [];
+
+      // Stratified price-tier sampling within every subcategory so budget -> mid -> high are all covered
+      const baseQuota = Math.max(12, Math.floor(MAX_ITEMS_PER_CATEGORY / subKeys.length));
+      const sampled: CatalogProduct[] = [];
+      let remainingSlots = MAX_ITEMS_PER_CATEGORY;
+
+      // Process smaller subcategories first so main categories can absorb leftover quota
+      subKeys.sort((a, b) => (bySub.get(a)?.length ?? 0) - (bySub.get(b)?.length ?? 0));
+
+      for (let idx = 0; idx < subKeys.length; idx++) {
+        const key = subKeys[idx];
+        const bucket = bySub.get(key) ?? [];
+        bucket.sort((a, b) => a.price - b.price);
+        const remainingSubs = subKeys.length - idx;
+        const quota = Math.min(
+          bucket.length,
+          Math.max(baseQuota, Math.ceil(remainingSlots / remainingSubs))
+        );
+        const picked = stratifiedPick(bucket, quota);
+        sampled.push(...picked);
+        remainingSlots = Math.max(0, MAX_ITEMS_PER_CATEGORY - sampled.length);
+      }
+
+      // Deduplicate by title (keep cheapest entry) and sort ascending by price
+      const deduped = new Map<string, CatalogProduct>();
+      for (const item of sampled) {
+        const normTitle = item.title.toLowerCase();
+        const existing = deduped.get(normTitle);
+        if (!existing || item.price < existing.price) {
+          deduped.set(normTitle, item);
+        }
+      }
+
+      return Array.from(deduped.values())
+        .sort((a, b) => a.price - b.price)
+        .slice(0, MAX_ITEMS_PER_CATEGORY);
     }
   );
 

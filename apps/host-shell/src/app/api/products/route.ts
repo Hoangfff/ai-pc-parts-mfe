@@ -10,12 +10,16 @@ export async function GET(request: NextRequest) {
   const q = searchParams.get("q") ?? undefined;
   const rawLimit = searchParams.get("limit");
   const limit = rawLimit ? Number(rawLimit) : undefined;
+  const rawSort = searchParams.get("sort");
+  const sort =
+    rawSort === "price-asc" || rawSort === "price-desc" ? rawSort : undefined;
 
   const { products, usedBackup } = await listProducts({
     category,
     sub,
     q,
     limit: Number.isFinite(limit) ? limit : undefined,
+    sort,
   });
 
   return NextResponse.json({

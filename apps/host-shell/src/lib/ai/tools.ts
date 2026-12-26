@@ -102,11 +102,330 @@ async function resolveSlotsMap(
   return { slots, unresolvedIds, totalPrice, compatibility };
 }
 
+const SLOT_TO_CATEGORY: Record<PcBuildSlotKey, string> = {
+  cpu: "cpus",
+  motherboard: "motherboards",
+  gpu: "gpus",
+  ram: "memory",
+  storage: "storage",
+  psu: "power-supplies",
+  cooler: "cooling",
+  case: "cases",
+};
+
+const DOWNGRADE_PRIORITY: PcBuildSlotKey[] = [
+  "cooler",
+  "case",
+  "storage",
+  "psu",
+  "motherboard",
+  "ram",
+  "cpu",
+  "gpu",
+];
+
+function computeSlotsPrice(
+  slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>
+): number {
+  return Number(
+    Object.values(slots)
+      .reduce((acc, item) => acc + (item?.price ?? 0), 0)
+      .toFixed(2)
+  );
+}
+
+export interface BudgetGuardReport {
+  budget: number;
+  originalPrice: number;
+  finalPrice: number;
+  status: "within_budget" | "auto_fitted_to_budget" | "impossible_under_budget";
+  adjustments: string[];
+  minPossiblePrice?: number;
+}
+
+async function autoRepairCompatibility(
+  initialSlots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>
+): Promise<{
+  slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>;
+  repairs: string[];
+}> {
+  const working: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>> = { ...initialSlots };
+  const repairs: string[] = [];
+
+  let report = checkBuildCompatibility(working);
+  if (report.compatible) {
+    return { slots: working, repairs };
+  }
+
+  const issueIds = new Set(report.issues.filter((i) => i.severity === "error").map((i) => i.id));
+
+  // Repair 1: Case too small for Motherboard form factor or GPU length
+  if ((issueIds.has("case-form-factor-mismatch") || issueIds.has("gpu-clearance-exceeded")) && working.case) {
+    const { products } = await listProducts({ category: "cases", sort: "price-asc", limit: 90 });
+    for (const prod of products) {
+      const cand = toSlotItem(prod);
+      const testReport = checkBuildCompatibility({ ...working, case: cand });
+      const stillHasCaseErr = testReport.issues.some(
+        (i) => i.severity === "error" && (i.id === "case-form-factor-mismatch" || i.id === "gpu-clearance-exceeded")
+      );
+      if (!stillHasCaseErr) {
+        repairs.push(`CASE (tương thích): ${working.case.title} → ${cand.title} ($${cand.price.toFixed(0)})`);
+        working.case = cand;
+        break;
+      }
+    }
+  }
+
+  // Repair 2: RAM DDR4/DDR5 mismatch with Motherboard
+  if (issueIds.has("ram-type-mismatch") && working.ram) {
+    const { products } = await listProducts({ category: "memory", sort: "price-asc", limit: 90 });
+    for (const prod of products) {
+      const cand = toSlotItem(prod);
+      const testReport = checkBuildCompatibility({ ...working, ram: cand });
+      if (!testReport.issues.some((i) => i.severity === "error" && i.id === "ram-type-mismatch")) {
+        repairs.push(`RAM (tương thích): ${working.ram.title} → ${cand.title} ($${cand.price.toFixed(0)})`);
+        working.ram = cand;
+        break;
+      }
+    }
+  }
+
+  // Repair 3: PSU insufficient wattage
+  if (issueIds.has("psu-insufficient-critical") && working.psu) {
+    const { products } = await listProducts({ category: "power-supplies", sort: "price-asc", limit: 90 });
+    for (const prod of products) {
+      const cand = toSlotItem(prod);
+      const testReport = checkBuildCompatibility({ ...working, psu: cand });
+      if (
+        !testReport.issues.some((i) => i.id === "psu-insufficient-critical") &&
+        (cand.specsDetail?.psuWattage ?? 0) >= testReport.recommendedPsu
+      ) {
+        repairs.push(`PSU (tương thích): ${working.psu.title} → ${cand.title} ($${cand.price.toFixed(0)})`);
+        working.psu = cand;
+        break;
+      }
+    }
+  }
+
+  report = checkBuildCompatibility(working);
+  void report;
+  return { slots: working, repairs };
+}
+
+async function autoFitBuildToBudget(
+  initialSlots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>,
+  budget: number
+): Promise<{
+  slots: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>;
+  totalPrice: number;
+  compatibility: CompatibilityReport;
+  guard: BudgetGuardReport;
+}> {
+  const originalPrice = computeSlotsPrice(initialSlots);
+  const initialCompat = checkBuildCompatibility(initialSlots);
+
+  if (originalPrice <= budget) {
+    return {
+      slots: initialSlots,
+      totalPrice: originalPrice,
+      compatibility: initialCompat,
+      guard: {
+        budget,
+        originalPrice,
+        finalPrice: originalPrice,
+        status: "within_budget",
+        adjustments: [],
+      },
+    };
+  }
+
+  const working: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>> = { ...initialSlots };
+  const adjustments: string[] = [];
+
+  // Load price-ascending candidates for all filled slots (plus cpu/motherboard/ram for platform fallback)
+  const slotsToFetch = new Set<PcBuildSlotKey>(
+    Object.keys(working).filter((k): k is PcBuildSlotKey => Boolean(working[k as PcBuildSlotKey]))
+  );
+  if (working.cpu && working.motherboard) {
+    slotsToFetch.add("cpu");
+    slotsToFetch.add("motherboard");
+    if (working.ram) slotsToFetch.add("ram");
+  }
+
+  const candidatePools: Partial<Record<PcBuildSlotKey, CatalogProduct[]>> = {};
+  await Promise.all(
+    Array.from(slotsToFetch).map(async (slot) => {
+      const { products } = await listProducts({
+        category: SLOT_TO_CATEGORY[slot],
+        sort: "price-asc",
+        limit: 90,
+      });
+      candidatePools[slot] = products;
+    })
+  );
+
+  const trySingleSlotDowngrades = (slotsObj: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>) => {
+    for (const slot of DOWNGRADE_PRIORITY) {
+      const current = slotsObj[slot];
+      if (!current) continue;
+      const currentTotal = computeSlotsPrice(slotsObj);
+      if (currentTotal <= budget) break;
+
+      const excess = currentTotal - budget;
+      const pool = candidatePools[slot] ?? [];
+
+      // Collect all compatible cheaper candidates
+      const compatibleCheaper: PcBuildSlotItem[] = [];
+      for (const product of pool) {
+        if (product.price >= current.price) continue;
+        const candidateItem = toSlotItem(product);
+        const testSlots = { ...slotsObj, [slot]: candidateItem };
+        const report = checkBuildCompatibility(testSlots);
+        if (!report.compatible) continue;
+        // For PSU, also require recommended headroom so we don't drop to an unsafe PSU
+        if (
+          slot === "psu" &&
+          typeof candidateItem.specsDetail?.psuWattage === "number" &&
+          candidateItem.specsDetail.psuWattage < report.recommendedPsu
+        ) {
+          continue;
+        }
+        compatibleCheaper.push(candidateItem);
+      }
+
+      if (compatibleCheaper.length === 0) continue;
+
+      // Prefer the highest-priced candidate that still brings total <= budget (preserves performance);
+      // otherwise pick the cheapest compatible option to make maximum progress toward budget.
+      const fitsTarget = compatibleCheaper.filter(
+        (cand) => current.price - cand.price >= excess
+      );
+      const chosen =
+        fitsTarget.length > 0
+          ? fitsTarget[fitsTarget.length - 1]
+          : compatibleCheaper[0];
+
+      if (chosen.productId !== current.productId) {
+        slotsObj[slot] = chosen;
+        adjustments.push(
+          `${slot.toUpperCase()}: ${current.title} ($${current.price.toFixed(0)}) → ${chosen.title} ($${chosen.price.toFixed(0)})`
+        );
+      }
+    }
+  };
+
+  // Pass A: Downgrade individual slots while keeping the original CPU/Motherboard platform
+  trySingleSlotDowngrades(working);
+
+  // Pass B: If still over budget, try downgrading the (CPU + Motherboard + RAM) platform together (e.g., AM5/DDR5 -> AM4/DDR4)
+  if (computeSlotsPrice(working) > budget && working.cpu && working.motherboard) {
+    const cpuPool = (candidatePools.cpu ?? []).slice(0, 24);
+    const moboPool = (candidatePools.motherboard ?? []).slice(0, 24);
+    const ramPool = working.ram ? (candidatePools.ram ?? []).slice(0, 20) : [];
+
+    const currentCoreCost =
+      (working.cpu?.price ?? 0) +
+      (working.motherboard?.price ?? 0) +
+      (working.ram?.price ?? 0);
+
+    let bestCombo: {
+      cpu: PcBuildSlotItem;
+      motherboard: PcBuildSlotItem;
+      ram?: PcBuildSlotItem;
+      cost: number;
+    } | null = null;
+
+    const otherSlotsCost = computeSlotsPrice(working) - currentCoreCost;
+    const targetCoreBudget = Math.max(0, budget - otherSlotsCost);
+
+    for (const cpuProd of cpuPool) {
+      const cpuItem = toSlotItem(cpuProd);
+      for (const moboProd of moboPool) {
+        const moboItem = toSlotItem(moboProd);
+        const baseCost = cpuItem.price + moboItem.price;
+        if (baseCost >= currentCoreCost) continue;
+
+        if (working.ram) {
+          for (const ramProd of ramPool) {
+            const ramItem = toSlotItem(ramProd);
+            const comboCost = baseCost + ramItem.price;
+            if (comboCost >= currentCoreCost) continue;
+            const testSlots = {
+              ...working,
+              cpu: cpuItem,
+              motherboard: moboItem,
+              ram: ramItem,
+            };
+            if (!checkBuildCompatibility(testSlots).compatible) continue;
+
+            // Prefer the best combo that fits targetCoreBudget, otherwise the cheapest compatible combo
+            if (!bestCombo) {
+              bestCombo = { cpu: cpuItem, motherboard: moboItem, ram: ramItem, cost: comboCost };
+            } else {
+              const bestFits = bestCombo.cost <= targetCoreBudget;
+              const candFits = comboCost <= targetCoreBudget;
+              if (candFits && !bestFits) {
+                bestCombo = { cpu: cpuItem, motherboard: moboItem, ram: ramItem, cost: comboCost };
+              } else if (candFits && bestFits && comboCost > bestCombo.cost) {
+                bestCombo = { cpu: cpuItem, motherboard: moboItem, ram: ramItem, cost: comboCost };
+              } else if (!candFits && !bestFits && comboCost < bestCombo.cost) {
+                bestCombo = { cpu: cpuItem, motherboard: moboItem, ram: ramItem, cost: comboCost };
+              }
+            }
+          }
+        } else {
+          const testSlots = { ...working, cpu: cpuItem, motherboard: moboItem };
+          if (!checkBuildCompatibility(testSlots).compatible) continue;
+          if (!bestCombo || baseCost < bestCombo.cost) {
+            bestCombo = { cpu: cpuItem, motherboard: moboItem, cost: baseCost };
+          }
+        }
+      }
+    }
+
+    if (bestCombo) {
+      const oldCpu = working.cpu;
+      const oldMobo = working.motherboard;
+      const oldRam = working.ram;
+      working.cpu = bestCombo.cpu;
+      working.motherboard = bestCombo.motherboard;
+      if (bestCombo.ram) working.ram = bestCombo.ram;
+
+      adjustments.push(
+        `Nền tảng CPU/Main${bestCombo.ram ? "/RAM" : ""}: ${oldCpu.title} + ${oldMobo.title}${oldRam ? ` + ${oldRam.title}` : ""} → ${bestCombo.cpu.title} + ${bestCombo.motherboard.title}${bestCombo.ram ? ` + ${bestCombo.ram.title}` : ""}`
+      );
+
+      // Re-run single-slot downgrade in case GPU/storage/etc. still need a slight trim
+      if (computeSlotsPrice(working) > budget) {
+        trySingleSlotDowngrades(working);
+      }
+    }
+  }
+
+  const finalPrice = computeSlotsPrice(working);
+  const compatibility = checkBuildCompatibility(working);
+  const withinBudget = finalPrice <= budget;
+
+  return {
+    slots: working,
+    totalPrice: finalPrice,
+    compatibility,
+    guard: {
+      budget,
+      originalPrice,
+      finalPrice,
+      status: withinBudget ? "auto_fitted_to_budget" : "impossible_under_budget",
+      adjustments,
+      minPossiblePrice: withinBudget ? undefined : finalPrice,
+    },
+  };
+}
+
 export function createCelesteTools() {
   return {
     searchExternalParts: tool({
       description:
-        "Search live PC components from external hardware data sources by category, subcategory, keyword, and optional max price.",
+        "Search live PC components from external hardware data sources by category, subcategory, keyword, sort order, and optional max price.",
       inputSchema: z.object({
         category: z
           .enum([
@@ -121,17 +440,22 @@ export function createCelesteTools() {
           ])
           .optional()
           .describe("Hardware category ID"),
-        sub: z.string().optional().describe("Optional subcategory ID such as amd-ryzen, nvidia-rtx, ddr5"),
-        q: z.string().optional().describe("Keyword query such as RTX 4070, Ryzen 7, AM5, 850W"),
+        sub: z.string().optional().describe("Optional subcategory ID such as amd-ryzen, nvidia-rtx, ddr5, ddr4"),
+        q: z.string().optional().describe("Keyword query such as RTX 4070, Ryzen 5, RX 6600, AM4, AM5, 650W"),
         maxPrice: z.number().positive().optional().describe("Optional maximum price in USD"),
+        sort: z
+          .enum(["price-asc", "price-desc"])
+          .optional()
+          .describe("Sort order by price. Always pass 'price-asc' for budget builds under $800."),
         limit: z.number().int().min(1).max(12).default(5),
       }),
-      execute: async ({ category, sub, q, maxPrice, limit }) => {
+      execute: async ({ category, sub, q, maxPrice, sort, limit }) => {
         const { products, usedBackup } = await listProducts({
           category,
           sub,
           q,
-          limit: maxPrice ? 40 : limit,
+          sort,
+          limit: maxPrice ? 120 : limit,
         });
 
         const filtered = (
@@ -214,24 +538,54 @@ export function createCelesteTools() {
       execute: async ({ name, budget, slotProductIds, performanceSummary, alternatives }) => {
         const primary = await resolveSlotsMap(slotProductIds);
 
+        // Step 1: Deterministic Compatibility Auto-Repair (fixes minor case/RAM/PSU mismatches)
+        const repairedPrimary = await autoRepairCompatibility(primary.slots);
+
+        // Step 2: Hard Budget Guard + Deterministic Auto-Fit when a budget ceiling is provided
+        let finalSlots = repairedPrimary.slots;
+        let budgetGuard: BudgetGuardReport | undefined;
+
+        if (typeof budget === "number" && budget > 0) {
+          const fitted = await autoFitBuildToBudget(repairedPrimary.slots, budget);
+          finalSlots = fitted.slots;
+          budgetGuard = {
+            ...fitted.guard,
+            adjustments: [...repairedPrimary.repairs, ...fitted.guard.adjustments],
+          };
+        }
+
         const build = await saveActiveBuild({
           name,
           budget,
-          slots: primary.slots,
+          slots: finalSlots,
         });
 
         const resolvedAlternatives = alternatives
           ? await Promise.all(
               alternatives.map(async (alt) => {
                 const resolved = await resolveSlotsMap(alt.slotProductIds);
+                const repairedAlt = await autoRepairCompatibility(resolved.slots);
+                let altSlots = repairedAlt.slots;
+                let altTotal = computeSlotsPrice(altSlots);
+                let altCompat = checkBuildCompatibility(altSlots);
+
+                // Ensure "budget" alternative is strictly cheaper than the primary build
+                if (alt.tier === "budget" && altTotal >= build.totalPrice && build.totalPrice > 280) {
+                  const targetAltBudget = Math.max(250, Math.floor(build.totalPrice * 0.88));
+                  const fittedAlt = await autoFitBuildToBudget(altSlots, targetAltBudget);
+                  altSlots = fittedAlt.slots;
+                  altTotal = fittedAlt.totalPrice;
+                  altCompat = fittedAlt.compatibility;
+                }
+
                 return {
                   tier: alt.tier,
                   name: alt.name,
                   tagline: alt.tagline,
                   expectedFps: alt.expectedFps,
-                  totalPrice: resolved.totalPrice,
-                  compatibility: resolved.compatibility,
-                  slots: resolved.slots,
+                  totalPrice: altTotal,
+                  compatibility: altCompat,
+                  slots: altSlots,
                 };
               })
             )
@@ -239,6 +593,7 @@ export function createCelesteTools() {
 
         return {
           build,
+          budgetGuard,
           performanceSummary,
           alternatives: resolvedAlternatives,
           unresolvedIds: primary.unresolvedIds,
