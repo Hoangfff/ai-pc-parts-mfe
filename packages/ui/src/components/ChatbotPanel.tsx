@@ -160,6 +160,7 @@ export function ChatbotPanel({
     deleteSession,
     messages,
     isStreaming,
+    isResumingServerStream,
     isHydratingSession,
     error,
     mode,
@@ -412,7 +413,10 @@ export function ChatbotPanel({
 
         {isStreaming && (
           <div className={styles.toolStatus}>
-            <span className={styles.sparkle}>✦</span> Celeste đang phân tích &amp; lắp cấu hình...
+            <span className={styles.sparkle}>✦</span>{" "}
+            {isResumingServerStream
+              ? "Celeste đang hoàn tất câu trả lời trên máy chủ (tự đồng bộ)..."
+              : "Celeste đang phân tích & lắp cấu hình..."}
           </div>
         )}
 

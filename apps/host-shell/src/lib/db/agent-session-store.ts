@@ -4,11 +4,16 @@ import { getSupabaseClient } from "./supabase-client";
 const DEFAULT_USER_ID = "default-user";
 const DEFAULT_SESSION_ID = "celeste-default-session";
 
+export type StoredSessionContext = AgentMfeContext & {
+  sessionTitle?: string;
+  streamStatus?: "streaming" | "ready";
+};
+
 export interface StoredAgentSession {
   id: string;
   title?: string;
   messages: unknown[];
-  context: AgentMfeContext & { sessionTitle?: string };
+  context: StoredSessionContext;
   updatedAt: string;
 }
 
@@ -202,12 +207,12 @@ export async function dbGetAgentSession(
 export async function dbSaveAgentSession(params: {
   sessionId?: string;
   messages: unknown[];
-  context?: AgentMfeContext & { sessionTitle?: string };
+  context?: StoredSessionContext;
 }): Promise<StoredAgentSession> {
   const id = params.sessionId ?? DEFAULT_SESSION_ID;
   const cappedMessages = params.messages.slice(-50); // cap stored history to latest 50 messages
   const title = deriveSessionTitle(cappedMessages, params.context);
-  const mergedContext: AgentMfeContext & { sessionTitle?: string } = {
+  const mergedContext: StoredSessionContext = {
     ...(params.context ?? {}),
     sessionTitle: title,
   };

@@ -13,6 +13,7 @@ import {
   type AgentMfeContext,
 } from "../../../../lib/ai/system-prompt";
 import { createCelesteTools } from "../../../../lib/ai/tools";
+import { dbSaveAgentSession } from "../../../../lib/db/agent-session-store";
 import { getActiveBuild, getCartSnapshot } from "../../../../lib/server-store";
 
 export const dynamic = "force-dynamic";
@@ -96,8 +97,29 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "No valid chat messages supplied" }, { status: 400 });
     }
 
+    const sessionId = parsed.data.sessionId?.trim() || undefined;
+    const rawUiMessages = parsed.data.messages as UIMessage[];
+    const mfeContext = (parsed.data.context ?? {}) as AgentMfeContext & {
+      streamStatus?: "streaming" | "ready";
+    };
+
+    // Durable Persistence Step 1: persist the user's new question BEFORE streaming starts
+    // so even an abrupt hard F5 or client disconnect can never lose the prompt!
+    if (sessionId) {
+      await dbSaveAgentSession({
+        sessionId,
+        messages: rawUiMessages,
+        context: {
+          ...mfeContext,
+          streamStatus: "streaming",
+        },
+      }).catch(() => {
+        // Non-blocking safeguard
+      });
+    }
+
     const system = buildCelesteSystemPrompt({
-      mfeContext: parsed.data.context as AgentMfeContext | undefined,
+      mfeContext,
       cartSnapshot,
       activeBuild,
     });
@@ -110,7 +132,24 @@ export async function POST(request: NextRequest) {
       stopWhen: stepCountIs(10),
     });
 
+    // Durable Persistence Step 2: keep consuming stream on the server even if the client disconnects
+    void result.consumeStream();
+
     return result.toUIMessageStreamResponse({
+      originalMessages: rawUiMessages,
+      onFinish: async ({ messages: finalMessages }) => {
+        if (!sessionId) return;
+        await dbSaveAgentSession({
+          sessionId,
+          messages: finalMessages,
+          context: {
+            ...mfeContext,
+            streamStatus: "ready",
+          },
+        }).catch((saveErr) => {
+          console.error("[Celeste Durable Session Save Error]", saveErr);
+        });
+      },
       headers: {
         "X-Celeste-Model": resolved.modelId,
         "X-Celeste-Mode": resolved.mode,

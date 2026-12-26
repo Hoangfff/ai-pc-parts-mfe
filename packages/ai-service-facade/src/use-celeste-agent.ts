@@ -62,6 +62,7 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
 
   const [mode, setMode] = useState<AgentReasoningMode>("fast");
   const [isHydratingSession, setIsHydratingSession] = useState(true);
+  const [isResumingServerStream, setIsResumingServerStream] = useState(false);
   const [friendlyError, setFriendlyError] = useState<string | null>(null);
 
   const contextRef = useRef<AgentMfeContext | undefined>(options.context);
@@ -142,14 +143,28 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
   useEffect(() => {
     if (!hasResolvedInitialSession) return;
     let cancelled = false;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+    let pollAttempts = 0;
+
     setIsHydratingSession(true);
+    setIsResumingServerStream(false);
     setFriendlyError(null);
     dispatchedToolCallsRef.current.clear();
 
-    fetch(`/api/agent/session?sessionId=${encodeURIComponent(activeSessionId)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { session?: { messages?: UIMessage[] } } | null) => {
+    const loadSession = async (isPoll = false) => {
+      try {
+        const res = await fetch(
+          `/api/agent/session?sessionId=${encodeURIComponent(activeSessionId)}`
+        );
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          session?: {
+            messages?: UIMessage[];
+            context?: { streamStatus?: "streaming" | "ready" };
+          };
+        };
         if (cancelled) return;
+
         const loaded = Array.isArray(data?.session?.messages) ? data.session.messages : [];
         // Mark historical tool calls as already dispatched so switching sessions doesn't re-trigger actions
         for (const msg of loaded) {
@@ -160,16 +175,31 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
           }
         }
         chat.setMessages(loaded);
-      })
-      .catch(() => {
-        if (!cancelled) chat.setMessages([]);
-      })
-      .finally(() => {
-        if (!cancelled) setIsHydratingSession(false);
-      });
+
+        const stillStreamingOnServer = data?.session?.context?.streamStatus === "streaming";
+        if (stillStreamingOnServer && pollAttempts < 40) {
+          pollAttempts += 1;
+          setIsResumingServerStream(true);
+          pollTimer = setTimeout(() => {
+            void loadSession(true);
+          }, 1500);
+        } else {
+          setIsResumingServerStream(false);
+          if (isPoll) void refreshSessions();
+        }
+      } catch {
+        if (!cancelled && !isPoll) chat.setMessages([]);
+        if (!cancelled) setIsResumingServerStream(false);
+      } finally {
+        if (!cancelled && !isPoll) setIsHydratingSession(false);
+      }
+    };
+
+    void loadSession(false);
 
     return () => {
       cancelled = true;
+      if (pollTimer) clearTimeout(pollTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSessionId, hasResolvedInitialSession]);
@@ -337,7 +367,9 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
     deleteSession,
     messages: chat.messages,
     status: chat.status,
-    isStreaming: chat.status === "submitted" || chat.status === "streaming",
+    isStreaming:
+      chat.status === "submitted" || chat.status === "streaming" || isResumingServerStream,
+    isResumingServerStream,
     isHydratingSession,
     error: friendlyError,
     mode,
