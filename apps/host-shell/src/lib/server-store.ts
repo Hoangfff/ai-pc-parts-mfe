@@ -413,6 +413,11 @@ export async function removeCartItem(
   return buildCartSnapshot(updated);
 }
 
+export async function clearCart(userId = DEFAULT_USER_ID): Promise<CartSnapshot> {
+  await dbClearCart(userId);
+  return buildCartSnapshot([]);
+}
+
 export async function createOrderFromCart(
   shippingMethod: "express" | "nextday",
   promoApplied = false,

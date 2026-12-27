@@ -466,18 +466,71 @@ export function ChatbotPanel({
             : [];
           const isStreamingThisMessage = isStreaming && msgIndex === messages.length - 1;
 
-          // If this turn proposed a full PC build, collapse intermediate searchExternalParts into 1 clean accordion
+          // Group intermediate / Turbo-executed tool cards into collapsed <details> accordions
+          const isAutoExecutedActionPart = (p: Record<string, unknown>) =>
+            p.type === "tool-prepareMfeAction" &&
+            p.state === "output-available" &&
+            Boolean((p.output as { autoExecuted?: boolean } | undefined)?.autoExecuted);
+
+          const isCompletedBuildPart = (p: Record<string, unknown>) =>
+            (p.type === "tool-proposePcBuild" || p.type === "tool-swapBuildPart") &&
+            p.state === "output-available" &&
+            Boolean((p.output as { build?: unknown } | undefined)?.build);
+
+          const completedBuildParts = rawParts.filter(isCompletedBuildPart);
+          const autoActionParts = rawParts.filter(isAutoExecutedActionPart);
           const hasBuildProposal = rawParts.some(
             (p) => p.type === "tool-proposePcBuild" || p.type === "tool-swapBuildPart"
           );
-          const searchParts = hasBuildProposal
+          const collapseAllBuildCards = autoExecute || autoActionParts.length > 0;
+
+          // In Turbo mode (or turns with auto-executed actions), collapse all build cards;
+          // in normal mode, collapse only intermediate build/swap steps and keep the final build visible.
+          const collapsedBuildParts = collapseAllBuildCards
+            ? completedBuildParts
+            : completedBuildParts.length > 1
+              ? completedBuildParts.slice(0, -1)
+              : [];
+          const collapsedBuildSet = new Set(collapsedBuildParts);
+          const autoActionSet = new Set(autoActionParts);
+
+          const shouldCollapseSearch = hasBuildProposal || autoActionParts.length > 0;
+          const searchParts = shouldCollapseSearch
             ? rawParts.filter(
                 (p) => p.type === "tool-searchExternalParts" && p.state === "output-available"
               )
             : [];
-          const primaryParts = hasBuildProposal
-            ? rawParts.filter((p) => p.type !== "tool-searchExternalParts")
-            : rawParts;
+          const searchSet = new Set(searchParts);
+
+          const primaryParts = rawParts.filter((p) => {
+            if (shouldCollapseSearch && p.type === "tool-searchExternalParts") {
+              return !searchSet.has(p) && p.state !== "output-available" ? true : false;
+            }
+            if (collapsedBuildSet.has(p)) return false;
+            if (autoActionSet.has(p)) return false;
+            return true;
+          });
+
+          const latestCollapsedBuild =
+            collapsedBuildParts.length > 0
+              ? ((collapsedBuildParts[collapsedBuildParts.length - 1].output as {
+                  build?: PcBuildDraft;
+                })?.build ?? null)
+              : null;
+
+          const autoActionSummary =
+            autoActionParts.length === 1
+              ? ((
+                  autoActionParts[0].output as {
+                    executionResult?: { message?: string };
+                    action?: { type?: string };
+                  }
+                )?.executionResult?.message ??
+                `Đã tự động thực thi ${
+                  (autoActionParts[0].output as { action?: { type?: string } })?.action?.type ??
+                  "thao tác"
+                }`)
+              : `Đã tự động thực thi ${autoActionParts.length} thao tác Turbo`;
 
           return (
             <div key={msg.id} className={styles.assistantTurn}>
@@ -488,6 +541,38 @@ export function ChatbotPanel({
                   </summary>
                   <div className={styles.searchTraceBody}>
                     {searchParts.map((sp, sIdx) => renderToolPart(sp, `${msg.id}-sp-${sIdx}`))}
+                  </div>
+                </details>
+              )}
+
+              {collapsedBuildParts.length > 0 && (
+                <details className={styles.searchTraceDetails}>
+                  <summary className={styles.searchTraceSummary}>
+                    ✦{" "}
+                    {collapsedBuildParts.length === 1 && latestCollapsedBuild
+                      ? `${latestCollapsedBuild.name} — $${latestCollapsedBuild.totalPrice.toFixed(0)}`
+                      : `Đã cập nhật cấu hình (${collapsedBuildParts.length} bước)${
+                          latestCollapsedBuild
+                            ? ` — ${latestCollapsedBuild.name} ($${latestCollapsedBuild.totalPrice.toFixed(0)})`
+                            : ""
+                        }`}{" "}
+                    (bấm xem chi tiết)
+                  </summary>
+                  <div className={styles.searchTraceBody}>
+                    {collapsedBuildParts.map((bp, bIdx) =>
+                      renderToolPart(bp, `${msg.id}-bp-${bIdx}`)
+                    )}
+                  </div>
+                </details>
+              )}
+
+              {autoActionParts.length > 0 && (
+                <details className={styles.searchTraceDetails}>
+                  <summary className={styles.searchTraceSummary}>
+                    ⚡ {autoActionSummary} (bấm xem chi tiết)
+                  </summary>
+                  <div className={styles.searchTraceBody}>
+                    {autoActionParts.map((ap, aIdx) => renderToolPart(ap, `${msg.id}-ap-${aIdx}`))}
                   </div>
                 </details>
               )}
