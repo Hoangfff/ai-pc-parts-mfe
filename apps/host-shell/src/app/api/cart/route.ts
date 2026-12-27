@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveRequestIdentity } from "../../../lib/auth/auth-service";
 import {
   addCartItem,
+  clearCart,
   getCartSnapshot,
   removeCartItem,
   updateCartItemQuantity,
@@ -60,9 +61,17 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     const identity = await resolveRequestIdentity(request);
+    const clearAllFlag = request.nextUrl.searchParams.get("all");
+    if (clearAllFlag === "true") {
+      const snapshot = await clearCart(identity.userId);
+      return NextResponse.json(snapshot);
+    }
     const lineId = request.nextUrl.searchParams.get("lineId");
     if (!lineId) {
-      return NextResponse.json({ error: "lineId query parameter is required" }, { status: 400 });
+      return NextResponse.json(
+        { error: "lineId or all=true query parameter is required" },
+        { status: 400 }
+      );
     }
     const snapshot = await removeCartItem(lineId, identity.userId);
     return NextResponse.json(snapshot);

@@ -248,6 +248,14 @@ export async function removeCartItemApi(lineId: string): Promise<CartSnapshot> {
   return snapshot;
 }
 
+export async function clearCartApi(): Promise<CartSnapshot> {
+  const snapshot = await requestJson<CartSnapshot>("/api/cart?all=true", {
+    method: "DELETE",
+  });
+  notifyCartUpdated(snapshot);
+  return snapshot;
+}
+
 export async function placeOrderApi(payload: {
   shippingMethod: "express" | "nextday";
   promoApplied?: boolean;

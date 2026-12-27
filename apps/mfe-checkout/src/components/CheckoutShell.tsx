@@ -26,11 +26,13 @@ export function CheckoutShell({ initialEmbedded = false }: { initialEmbedded?: b
     items,
     isLoading,
     busyLineId,
+    isClearingCart,
     isPlacingOrder,
     confirmedOrder,
     error,
     changeQuantity,
     removeLine,
+    clearAll,
     submitOrder,
   } = useCartCheckout();
 
@@ -198,7 +200,22 @@ export function CheckoutShell({ initialEmbedded = false }: { initialEmbedded?: b
                   <section className={styles.sectionCard}>
                     <h1 className={styles.sectionTitle}>
                       <span>Shopping Cart</span>
-                      <Badge variant="accent">✓ AI Compatibility Verified</Badge>
+                      <div className={styles.sectionTitleRight}>
+                        <Badge variant="accent">✓ AI Compatibility Verified</Badge>
+                        {!isLoading && items.length > 0 && (
+                          <button
+                            type="button"
+                            className={styles.clearAllBtn}
+                            disabled={isClearingCart || busyLineId !== null}
+                            onClick={async () => {
+                              const cleared = await clearAll();
+                              if (cleared) setPromoApplied(false);
+                            }}
+                          >
+                            {isClearingCart ? "Clearing..." : "Clear All"}
+                          </button>
+                        )}
+                      </div>
                     </h1>
 
                     {isLoading ? (

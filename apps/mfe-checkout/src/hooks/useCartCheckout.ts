@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AUTH_UPDATED_EVENT,
   CART_UPDATED_EVENT,
+  clearCartApi,
   fetchCart,
   placeOrderApi,
   removeCartItemApi,
@@ -16,6 +17,7 @@ export function useCartCheckout() {
   const [items, setItems] = useState<CartLineItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [busyLineId, setBusyLineId] = useState<string | null>(null);
+  const [isClearingCart, setIsClearingCart] = useState(false);
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<PurchaseOrder | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +74,21 @@ export function useCartCheckout() {
     }
   }, []);
 
+  const clearAll = useCallback(async () => {
+    try {
+      setIsClearingCart(true);
+      setError(null);
+      const snapshot = await clearCartApi();
+      setItems(snapshot.items);
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to clear cart");
+      return false;
+    } finally {
+      setIsClearingCart(false);
+    }
+  }, []);
+
   const submitOrder = useCallback(
     async (shippingMethod: "express" | "nextday", promoApplied: boolean) => {
       try {
@@ -95,11 +112,13 @@ export function useCartCheckout() {
     items,
     isLoading,
     busyLineId,
+    isClearingCart,
     isPlacingOrder,
     confirmedOrder,
     error,
     changeQuantity,
     removeLine,
+    clearAll,
     submitOrder,
   };
 }
