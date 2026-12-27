@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   useCelesteAgent,
   useProductHoverInsight,
@@ -108,11 +108,92 @@ function renderToolPart(part: Record<string, unknown>, key: string) {
     return <PerformanceCompareCard key={key} data={output as BenchmarkCompareOutput} />;
   }
 
-  if (type === "tool-prepareMfeAction" && output.action) {
-    return <ActionConfirmCard key={key} actionId={actionId} action={output.action as AgentAction} />;
+  if (type === "tool-prepareMfeAction") {
+    if (output.blocked === true || !output.action) return null;
+    const autoResult =
+      output.executionResult && typeof output.executionResult === "object"
+        ? (output.executionResult as { ok: boolean; message: string })
+        : undefined;
+    return (
+      <ActionConfirmCard
+        key={key}
+        actionId={actionId}
+        action={output.action as AgentAction}
+        autoExecuted={output.autoExecuted === true}
+        autoResult={autoResult}
+      />
+    );
   }
 
   return null;
+}
+
+const MAX_COLLAPSED_BOT_LINES = 8;
+
+function ExpandableBotMessage({
+  text,
+  isStreamingMessage,
+}: {
+  text: string;
+  isStreamingMessage: boolean;
+}) {
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [isOverflowing, setIsOverflowing] = useState(false);
+
+  const isClamped = !isStreamingMessage && !isExpanded;
+
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      if (isClamped) {
+        setIsOverflowing(el.scrollHeight > el.clientHeight + 2);
+      } else {
+        const computedLineHeight = parseFloat(window.getComputedStyle(el).lineHeight);
+        const lineHeight =
+          Number.isFinite(computedLineHeight) && computedLineHeight > 0
+            ? computedLineHeight
+            : 19;
+        setIsOverflowing(el.scrollHeight > lineHeight * MAX_COLLAPSED_BOT_LINES + 4);
+      }
+    };
+
+    measure();
+
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, isClamped, isStreamingMessage]);
+
+  return (
+    <div className={styles.msgBot}>
+      <div
+        className={`${styles.msgBotContentWrap} ${
+          isClamped && isOverflowing ? styles.msgBotContentFade : ""
+        }`}
+      >
+        <div
+          ref={contentRef}
+          className={`${styles.msgBotContent} ${isClamped ? styles.msgBotContentClamped : ""}`}
+        >
+          {text}
+        </div>
+      </div>
+      {!isStreamingMessage && isOverflowing && (
+        <button
+          type="button"
+          className={styles.showMoreBtn}
+          aria-expanded={isExpanded}
+          onClick={() => setIsExpanded((prev) => !prev)}
+        >
+          {isExpanded ? "Thu gọn ▴" : "Xem thêm ▾"}
+        </button>
+      )}
+    </div>
+  );
 }
 
 function formatRelativeTimeVi(iso: string): string {
@@ -165,6 +246,8 @@ export function ChatbotPanel({
     error,
     mode,
     setMode,
+    autoExecute,
+    setAutoExecute,
     sendPrompt,
     stop,
   } = useCelesteAgent({ context: mergedContext });
@@ -212,6 +295,20 @@ export function ChatbotPanel({
               Deep
             </button>
           </div>
+          <button
+            type="button"
+            className={`${styles.headerBtn} ${autoExecute ? styles.turboBtnActive : ""}`}
+            onClick={() => setAutoExecute((v) => !v)}
+            title={
+              autoExecute
+                ? "Turbo Auto-Run đang BẬT — Celeste tự động thêm giỏ hàng, lọc & chuyển trang không cần xác nhận (không tự thanh toán)"
+                : "Turbo Auto-Run đang TẮT — Celeste sẽ hỏi xác nhận trước khi thực thi (bấm để bật)"
+            }
+            aria-label="Toggle Turbo Auto-Run mode"
+            aria-pressed={autoExecute}
+          >
+            ⚡
+          </button>
           <button
             type="button"
             className={`${styles.headerBtn} ${hoverAiEnabled ? styles.headerBtnActive : ""}`}
@@ -349,7 +446,7 @@ export function ChatbotPanel({
           </div>
         )}
 
-        {messages.map((msg) => {
+        {messages.map((msg, msgIndex) => {
           if (msg.role === "user") {
             const userText = Array.isArray(msg.parts)
               ? msg.parts
@@ -367,6 +464,7 @@ export function ChatbotPanel({
           const rawParts = Array.isArray(msg.parts)
             ? (msg.parts as Array<Record<string, unknown>>)
             : [];
+          const isStreamingThisMessage = isStreaming && msgIndex === messages.length - 1;
 
           // If this turn proposed a full PC build, collapse intermediate searchExternalParts into 1 clean accordion
           const hasBuildProposal = rawParts.some(
@@ -397,9 +495,11 @@ export function ChatbotPanel({
               {primaryParts.map((part, idx) => {
                 if (part.type === "text" && typeof part.text === "string" && part.text.trim()) {
                   return (
-                    <div key={`${msg.id}-t-${idx}`} className={styles.msgBot}>
-                      {part.text}
-                    </div>
+                    <ExpandableBotMessage
+                      key={`${msg.id}-t-${idx}`}
+                      text={part.text}
+                      isStreamingMessage={isStreamingThisMessage}
+                    />
                   );
                 }
                 if (typeof part.type === "string" && part.type.startsWith("tool-")) {
@@ -461,7 +561,9 @@ export function ChatbotPanel({
           )}
         </div>
         <div className={styles.disclaimer}>
-          CoreForge AI Agent ({mode === "deep" ? "Deep" : "Fast"} Mode) • Giá &amp; tương thích kiểm định tự động.
+          CoreForge AI Agent ({mode === "deep" ? "Deep" : "Fast"} Mode)
+          {autoExecute && <span className={styles.turboDisclaimerTag}> • ⚡ Turbo Auto-Run</span>}
+          {" "}• Giá &amp; tương thích kiểm định tự động.
         </div>
       </div>
       </aside>

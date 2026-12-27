@@ -96,7 +96,7 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
         <main className={styles.mainContent}>
           <div className={styles.topHeader}>
             <div>
-              <span className={styles.eyebrow}>✦ MFE Zone :3004 — Interactive AI PC Builder</span>
+              <span className={styles.eyebrow}>✦ Interactive AI PC Builder</span>
               <h1 className={styles.pageTitle}>{build?.name ?? "Custom PC Build Workspace"}</h1>
             </div>
             <div className={styles.headerBtns}>

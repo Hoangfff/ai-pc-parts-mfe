@@ -308,10 +308,22 @@ export function BuildProposalCard({
   );
 }
 
+function isSafeExternalUrl(url?: string): url is string {
+  return typeof url === "string" && /^https?:\/\//i.test(url.trim());
+}
+
+const INITIAL_PREBUILT_LIMIT = 3;
+const INITIAL_PARTS_LIMIT = 4;
+
 /* ------------------------ 2. PrebuiltPcCard ------------------------- */
 
 export function PrebuiltPcCard({ prebuilts }: { prebuilts: PrebuiltPc[] }) {
+  const [isExpanded, setIsExpanded] = useState(false);
+
   if (!prebuilts || prebuilts.length === 0) return null;
+
+  const visiblePrebuilts = isExpanded ? prebuilts : prebuilts.slice(0, INITIAL_PREBUILT_LIMIT);
+  const remainingCount = prebuilts.length - INITIAL_PREBUILT_LIMIT;
 
   return (
     <div className={styles.widgetCard}>
@@ -319,23 +331,60 @@ export function PrebuiltPcCard({ prebuilts }: { prebuilts: PrebuiltPc[] }) {
         <span className={styles.widgetTitle}>🖥 PC Build Sẵn ({prebuilts.length})</span>
         <Badge variant="accent">External</Badge>
       </div>
-      {prebuilts.slice(0, 3).map((pc) => (
-        <div key={pc.id} className={styles.itemCard}>
-          <div className={styles.itemTop}>
-            <span className={styles.itemLink}>{pc.title}</span>
-            <span className={styles.priceTag}>${pc.price.toFixed(2)}</span>
-          </div>
-          <div className={styles.metaLine}>
-            <Badge variant="neutral">{pc.useCase}</Badge>
-            <span>{pc.seller}</span>
-          </div>
-          {pc.summarySpecs.slice(0, 2).map((line) => (
-            <div key={line} style={{ fontSize: "0.7rem", color: "var(--text-secondary)" }}>
-              • {line}
+      {visiblePrebuilts.map((pc) => {
+        const hasExternalLink = isSafeExternalUrl(pc.externalUrl);
+        return (
+          <div key={pc.id} className={styles.itemCard}>
+            <div className={styles.itemTop}>
+              {hasExternalLink ? (
+                <a
+                  href={pc.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.itemLink}
+                >
+                  {pc.title} ↗
+                </a>
+              ) : (
+                <span className={styles.itemLink}>{pc.title}</span>
+              )}
+              <span className={styles.priceTag}>${pc.price.toFixed(2)}</span>
             </div>
-          ))}
-        </div>
-      ))}
+            <div className={styles.metaLine}>
+              <Badge variant="neutral">{pc.useCase}</Badge>
+              <span>{pc.seller}</span>
+              {hasExternalLink && (
+                <a
+                  href={pc.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.externalMiniLink}
+                >
+                  Xem ngoài ↗
+                </a>
+              )}
+            </div>
+            {pc.summarySpecs.slice(0, 2).map((line) => (
+              <div key={line} style={{ fontSize: "0.7rem", color: "var(--text-secondary)" }}>
+                • {line}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      {remainingCount > 0 && (
+        <button
+          type="button"
+          className={styles.expandToggleBtn}
+          aria-expanded={isExpanded}
+          onClick={() => setIsExpanded((prev) => !prev)}
+        >
+          {isExpanded ? "Thu gọn ▴" : `Xem thêm ${remainingCount} cấu hình ▾`}
+        </button>
+      )}
+      <div className={styles.externalNotice}>
+        Nguồn tham khảo bên ngoài — không thêm trực tiếp vào giỏ CoreForge. Nhắn Celeste để chọn linh kiện tương đương có sẵn trong cửa hàng.
+      </div>
     </div>
   );
 }
@@ -351,6 +400,8 @@ export interface SearchPartPreview {
   source?: string;
   varietyId?: string;
   specs?: string[];
+  purchasableInStore?: boolean;
+  externalUrl?: string;
 }
 
 export function PartsSearchCard({
@@ -361,8 +412,13 @@ export function PartsSearchCard({
   categoryLabel?: string;
 }) {
   const [addedId, setAddedId] = useState<string | null>(null);
+  const [cartError, setCartError] = useState<string | null>(null);
+  const [isExpanded, setIsExpanded] = useState(false);
 
   if (!products || products.length === 0) return null;
+
+  const visibleProducts = isExpanded ? products : products.slice(0, INITIAL_PARTS_LIMIT);
+  const remainingCount = products.length - INITIAL_PARTS_LIMIT;
 
   return (
     <div className={styles.widgetCard}>
@@ -373,44 +429,103 @@ export function PartsSearchCard({
         <Badge variant="neutral">{products[0]?.source ?? "external"}</Badge>
       </div>
 
-      {products.slice(0, 4).map((p) => (
-        <div key={p.id} className={styles.itemCard}>
-          <div className={styles.itemTop}>
-            <a
-              href={`/shopping/products/${encodeURIComponent(p.id)}`}
-              className={styles.itemLink}
-            >
-              {p.title}
-            </a>
-            <span className={styles.priceTag}>${p.price.toFixed(2)}</span>
+      {visibleProducts.map((p) => {
+        const isStorePurchasable = p.purchasableInStore !== false && p.source !== "vantaspec";
+        const hasExternalLink = isSafeExternalUrl(p.externalUrl);
+
+        return (
+          <div key={p.id} className={styles.itemCard}>
+            <div className={styles.itemTop}>
+              {isStorePurchasable ? (
+                <a
+                  href={`/shopping/products/${encodeURIComponent(p.id)}`}
+                  className={styles.itemLink}
+                >
+                  {p.title}
+                </a>
+              ) : hasExternalLink ? (
+                <a
+                  href={p.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.itemLink}
+                >
+                  {p.title} ↗
+                </a>
+              ) : (
+                <span className={styles.itemLink}>{p.title}</span>
+              )}
+              <span className={styles.priceTag}>${p.price.toFixed(2)}</span>
+            </div>
+            {p.specs && p.specs.length > 0 && (
+              <div className={styles.specSub}>{p.specs.slice(0, 2).join(" • ")}</div>
+            )}
+            <div className={styles.metaLine}>
+              <span>{p.brand}</span>
+              {p.socket && <Badge variant="accent">{p.socket}</Badge>}
+              {isStorePurchasable ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  style={{ marginLeft: "auto", padding: "0.15rem 0.45rem" }}
+                  onClick={async () => {
+                    setCartError(null);
+                    try {
+                      const res = await executeConfirmedAgentAction({
+                        type: "ADD_TO_CART",
+                        payload: {
+                          productId: p.id,
+                          varietyId: p.varietyId ?? "standard",
+                          quantity: 1,
+                        },
+                      });
+                      if (res.ok) {
+                        setAddedId(p.id);
+                      } else {
+                        setCartError(res.message);
+                      }
+                    } catch (err) {
+                      setCartError(
+                        err instanceof Error ? err.message : "Không thể thêm linh kiện vào giỏ."
+                      );
+                    }
+                  }}
+                >
+                  {addedId === p.id ? "✓ Đã thêm" : "+ Giỏ"}
+                </Button>
+              ) : (
+                <span className={styles.externalRightTag}>
+                  {hasExternalLink ? (
+                    <a
+                      href={p.externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.externalMiniLink}
+                    >
+                      Nguồn ngoài ↗
+                    </a>
+                  ) : (
+                    <Badge variant="neutral">Nguồn ngoài</Badge>
+                  )}
+                </span>
+              )}
+            </div>
           </div>
-          {p.specs && p.specs.length > 0 && (
-            <div className={styles.specSub}>{p.specs.slice(0, 2).join(" • ")}</div>
-          )}
-          <div className={styles.metaLine}>
-            <span>{p.brand}</span>
-            {p.socket && <Badge variant="accent">{p.socket}</Badge>}
-            <Button
-              variant="ghost"
-              size="sm"
-              style={{ marginLeft: "auto", padding: "0.15rem 0.45rem" }}
-              onClick={async () => {
-                await executeConfirmedAgentAction({
-                  type: "ADD_TO_CART",
-                  payload: {
-                    productId: p.id,
-                    varietyId: p.varietyId ?? "standard",
-                    quantity: 1,
-                  },
-                });
-                setAddedId(p.id);
-              }}
-            >
-              {addedId === p.id ? "✓ Đã thêm" : "+ Giỏ"}
-            </Button>
-          </div>
-        </div>
-      ))}
+        );
+      })}
+
+      {remainingCount > 0 && (
+        <button
+          type="button"
+          className={styles.expandToggleBtn}
+          aria-expanded={isExpanded}
+          onClick={() => setIsExpanded((prev) => !prev)}
+        >
+          {isExpanded ? "Thu gọn ▴" : `Xem thêm ${remainingCount} linh kiện ▾`}
+        </button>
+      )}
+
+      {cartError && <div className={styles.feedbackErr}>{cartError}</div>}
     </div>
   );
 }
@@ -496,9 +611,13 @@ export function PerformanceCompareCard({ data }: { data: BenchmarkCompareOutput 
 export function ActionConfirmCard({
   action,
   actionId,
+  autoExecuted = false,
+  autoResult,
 }: {
   action: AgentAction;
   actionId?: string;
+  autoExecuted?: boolean;
+  autoResult?: { ok: boolean; message: string };
 }) {
   const [busy, setBusy] = useState(false);
   const [executedRecord, setExecutedRecord] = useState<ExecutedActionRecord | null>(null);
@@ -514,6 +633,71 @@ export function ActionConfirmCard({
 
   const isCartAction =
     action.type === "ADD_BUILD_TO_CART" || action.type === "ADD_TO_CART";
+
+  if (autoExecuted) {
+    const autoMessage =
+      autoResult?.message ?? executedRecord?.message ?? "Đã tự động thực thi thao tác.";
+    const navHref =
+      action.type === "NAVIGATE_ZONE" && typeof action.payload?.href === "string"
+        ? action.payload.href
+        : null;
+
+    return (
+      <div className={styles.widgetCard}>
+        <div className={styles.widgetHeader}>
+          <span className={styles.widgetTitle}>⚡ Đã tự động thực thi</span>
+          <Badge variant="accent">TURBO • {action.type}</Badge>
+        </div>
+
+        <div className={styles.turboConfirmedBox}>
+          <span>⚡ {autoMessage}</span>
+        </div>
+
+        <div className={styles.actionRow}>
+          {isCartAction && (
+            <Button
+              variant="outline"
+              size="sm"
+              pill
+              onClick={() => navigateWithProgress("/checkout")}
+            >
+              Xem giỏ hàng ▸
+            </Button>
+          )}
+          {action.type === "CONFIRM_CHECKOUT" && (
+            <Button
+              variant="outline"
+              size="sm"
+              pill
+              onClick={() => navigateWithProgress("/checkout")}
+            >
+              Mở trang thanh toán ▸
+            </Button>
+          )}
+          {navHref && (
+            <Button
+              variant="outline"
+              size="sm"
+              pill
+              onClick={() => navigateWithProgress(navHref)}
+            >
+              Mở lại ▸
+            </Button>
+          )}
+          {action.type === "APPLY_SHOPPING_FILTER" && (
+            <Button
+              variant="outline"
+              size="sm"
+              pill
+              onClick={() => void executeConfirmedAgentAction(action)}
+            >
+              Áp dụng lại bộ lọc ▸
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const handleConfirm = async () => {
     if (busy || executedRecord?.ok) return;

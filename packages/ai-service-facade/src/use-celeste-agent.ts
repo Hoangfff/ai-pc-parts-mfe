@@ -6,6 +6,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import {
   AUTH_UPDATED_EVENT,
   BUILD_UPDATED_EVENT,
+  CART_UPDATED_EVENT,
   DEFAULT_CHAT_SESSION_ID,
   generateChatSessionId,
   getActiveChatSessionId,
@@ -15,10 +16,40 @@ import {
 } from "@repo/core-shared";
 import {
   dispatchAgentAction,
+  executeConfirmedAgentAction,
+  type AgentAction,
+  type AgentActionType,
   type AgentMfeContext,
   type AgentReasoningMode,
 } from "./action-bus";
 import { broadcastMfeMessage, ensureMfeBridgeReplay } from "./mfe-bridge";
+
+const AUTO_EXECUTE_STORAGE_KEY = "coreforge_celeste_auto_execute";
+
+function readStoredAutoExecute(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(AUTO_EXECUTE_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredAutoExecute(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(AUTO_EXECUTE_STORAGE_KEY, enabled ? "true" : "false");
+  } catch {
+    // ignore storage quota/private-mode errors
+  }
+}
+
+function notifyCartTotalSynced(totalCount: number): void {
+  if (typeof window === "undefined") return;
+  const detail = { totalCount };
+  window.dispatchEvent(new CustomEvent(CART_UPDATED_EVENT, { detail }));
+  broadcastMfeMessage("cart-updated", detail);
+}
 
 export interface AgentSessionSummary {
   id: string;
@@ -50,13 +81,41 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
   const [isLoadingSessions, setIsLoadingSessions] = useState<boolean>(false);
 
   const [mode, setMode] = useState<AgentReasoningMode>("fast");
+  const [autoExecute, setAutoExecuteState] = useState<boolean>(false);
   const [isHydratingSession, setIsHydratingSession] = useState(true);
   const [isResumingServerStream, setIsResumingServerStream] = useState(false);
   const [friendlyError, setFriendlyError] = useState<string | null>(null);
 
   const contextRef = useRef<AgentMfeContext | undefined>(options.context);
   const modeRef = useRef<AgentReasoningMode>(mode);
+  const autoExecuteRef = useRef<boolean>(autoExecute);
   const dispatchedToolCallsRef = useRef<Set<string>>(new Set());
+
+  const setAutoExecute = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    setAutoExecuteState((prev) => {
+      const resolved = typeof next === "function" ? next(prev) : next;
+      autoExecuteRef.current = resolved;
+      writeStoredAutoExecute(resolved);
+      return resolved;
+    });
+  }, []);
+
+  // Hydrate persisted Turbo auto-execute preference and stay synced across tabs/zones
+  useEffect(() => {
+    const stored = readStoredAutoExecute();
+    autoExecuteRef.current = stored;
+    setAutoExecuteState(stored);
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === AUTO_EXECUTE_STORAGE_KEY) {
+        const next = event.newValue === "true";
+        autoExecuteRef.current = next;
+        setAutoExecuteState(next);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   // Resolve ephemeral per-tab session ID on client mount
   useEffect(() => {
@@ -112,6 +171,7 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
         body: () => ({
           context: contextRef.current,
           mode: modeRef.current,
+          autoExecute: autoExecuteRef.current,
           sessionId: activeSessionId,
         }),
       }),
@@ -245,7 +305,7 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
     refreshSessions,
   ]);
 
-  // 3. Auto-dispatch read-safe workspace sync actions (LOAD_PC_BUILD / SWAP_BUILD_PART)
+  // 3. Auto-dispatch workspace sync actions and Turbo auto-executed MFE actions
   useEffect(() => {
     if (isHydratingSession) return;
     for (const msg of chat.messages) {
@@ -256,30 +316,60 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
           toolCallId?: string;
           state?: string;
           output?: {
+            autoExecuted?: boolean;
+            cartTotalCount?: number;
             action?: {
-              type?: string;
+              type?: AgentActionType;
+              label?: string;
               requiresConfirmation?: boolean;
               payload?: Record<string, unknown>;
             };
           };
         };
         if (
-          p.toolCallId &&
-          p.state === "output-available" &&
-          p.output?.action &&
-          !p.output.action.requiresConfirmation &&
-          !dispatchedToolCallsRef.current.has(p.toolCallId)
+          !p.toolCallId ||
+          p.state !== "output-available" ||
+          !p.output?.action ||
+          dispatchedToolCallsRef.current.has(p.toolCallId)
+        ) {
+          continue;
+        }
+
+        const action = p.output.action;
+        if (!action.type) continue;
+
+        if (
+          !action.requiresConfirmation &&
+          (action.type === "LOAD_PC_BUILD" || action.type === "SWAP_BUILD_PART")
         ) {
           dispatchedToolCallsRef.current.add(p.toolCallId);
+          dispatchAgentAction({
+            type: action.type,
+            requiresConfirmation: false,
+            payload: action.payload ?? {},
+          });
+          continue;
+        }
+
+        if (p.output.autoExecuted) {
+          dispatchedToolCallsRef.current.add(p.toolCallId);
+
+          if (typeof p.output.cartTotalCount === "number") {
+            notifyCartTotalSynced(p.output.cartTotalCount);
+          }
+
           if (
-            p.output.action.type === "LOAD_PC_BUILD" ||
-            p.output.action.type === "SWAP_BUILD_PART"
+            action.type === "APPLY_SHOPPING_FILTER" ||
+            action.type === "NAVIGATE_ZONE" ||
+            action.type === "CONFIRM_CHECKOUT"
           ) {
-            dispatchAgentAction({
-              type: p.output.action.type,
+            const executable: AgentAction = {
+              type: action.type,
+              label: action.label,
               requiresConfirmation: false,
-              payload: p.output.action.payload ?? {},
-            });
+              payload: action.payload ?? {},
+            };
+            void executeConfirmedAgentAction(executable, { actionId: p.toolCallId });
           }
         }
       }
@@ -406,6 +496,8 @@ export function useCelesteAgent(options: UseCelesteAgentOptions = {}) {
     error: friendlyError,
     mode,
     setMode,
+    autoExecute,
+    setAutoExecute,
     sendPrompt,
     stop: chat.stop,
     resetSession,

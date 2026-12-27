@@ -146,6 +146,13 @@ export async function executeConfirmedAgentAction(
         actionId,
         items: [{ productId, varietyId, quantity }],
       });
+      if (!res.alreadyExecuted && (res.addedCount ?? 0) <= 0) {
+        return {
+          ok: false,
+          message:
+            "Sản phẩm này không thuộc kho linh kiện CoreForge nên không thể thêm vào giỏ hàng.",
+        };
+      }
       const message = res.message ?? `Đã thêm ${quantity} sản phẩm vào giỏ hàng.`;
       if (actionId) {
         markActionExecuted(actionId, { ok: true, message, actionType: action.type });
@@ -158,6 +165,12 @@ export async function executeConfirmedAgentAction(
         actionId,
         fromActiveBuild: true,
       });
+      if (!res.alreadyExecuted && (res.addedCount ?? 0) <= 0) {
+        return {
+          ok: false,
+          message: "Không có linh kiện hợp lệ nào trong cấu hình để thêm vào giỏ hàng.",
+        };
+      }
       const message =
         res.message ??
         `Đã thêm toàn bộ ${res.addedCount ?? 0} linh kiện vào giỏ hàng.`;

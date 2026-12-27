@@ -62,23 +62,7 @@ export function PartPickerModal({ slot, onSelect, onClose }: PartPickerModalProp
         });
     }, 180);
 
-    const hoverPayloads = useMemo<HoverProductPayload[]>(
-    () =>
-      products.map((item) => ({
-        id: item.id,
-        title: item.title,
-        brand: item.brand,
-        categoryId: item.categoryId,
-        price: item.price,
-        socket: item.socket,
-        specs: item.specs.slice(0, 4),
-        specsDetail: item.specsDetail,
-        visibleOnScreen: [item.brand, item.specsDetail?.socket ?? "", `$${item.price.toFixed(2)}`].filter(Boolean),
-      })),
-    [products]
-  );
-
-  return () => {
+    return () => {
       cancelled = true;
       clearTimeout(timer);
     };

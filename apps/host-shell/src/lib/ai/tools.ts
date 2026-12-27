@@ -8,6 +8,9 @@ import {
   type PcBuildSlotKey,
 } from "@repo/core-shared";
 import {
+  addActiveBuildToCartBatch,
+  addCartItemsBatch,
+  getActiveBuild,
   getProductById,
   listPrebuiltPcs,
   listProducts,
@@ -421,9 +424,14 @@ async function autoFitBuildToBudget(
   };
 }
 
-export function createCelesteTools(scope?: { userId?: string; sessionId?: string }) {
+export function createCelesteTools(scope?: {
+  userId?: string;
+  sessionId?: string;
+  autoExecute?: boolean;
+}) {
   const scopedUserId = scope?.userId;
   const scopedSessionId = scope?.sessionId;
+  const isAutoExecute = scope?.autoExecute === true;
   return {
     searchExternalParts: tool({
       description:
@@ -479,6 +487,8 @@ export function createCelesteTools(scope?: { userId?: string; sessionId?: string
             title: p.title,
             price: p.price,
             source: p.source ?? "pc-part-dataset",
+            purchasableInStore: p.source !== "vantaspec",
+            externalUrl: p.externalUrl,
             socket: p.socket,
             specs: p.specs.slice(0, 4),
             specsDetail: p.specsDetail,
@@ -490,7 +500,7 @@ export function createCelesteTools(scope?: { userId?: string; sessionId?: string
 
     searchPrebuiltPcs: tool({
       description:
-        "Fetch prebuilt desktop PCs from external retail/hardware sources filtered by budget range, use case, or keyword.",
+        "Fetch prebuilt desktop PCs from external retail sources (Google Shopping / Best Buy / reference listings) filtered by budget range, use case, or keyword. NOTE: These are external reference listings and CANNOT be added to CoreForge's cart.",
       inputSchema: z.object({
         q: z.string().optional().describe("Optional keyword such as RTX, Gaming, Creator"),
         minPrice: z.number().nonnegative().optional(),
@@ -501,6 +511,9 @@ export function createCelesteTools(scope?: { userId?: string; sessionId?: string
         const prebuilts = await listPrebuiltPcs({ q, minPrice, maxPrice, useCase });
         return {
           count: prebuilts.length,
+          purchasableInStoreCart: false,
+          storeCartNote:
+            "These prebuilt PCs are external listings and are NOT in CoreForge's purchasable cart catalog. Never call prepareMfeAction(ADD_TO_CART) for them. If the user wants to buy one, explain it is an external listing (share its externalUrl if available) and invite them to pick existing PC parts from our store or build an equivalent custom PC.",
           prebuilts,
         };
       },
@@ -686,7 +699,7 @@ export function createCelesteTools(scope?: { userId?: string; sessionId?: string
 
     prepareMfeAction: tool({
       description:
-        "Prepare an interactive Micro-Frontend UI action such as filtering /shopping, navigating to /builder or /checkout, or proposing a Human-in-the-Loop confirmation card to add items or an entire PC build to the shopping cart.",
+        "Prepare an interactive Micro-Frontend UI action such as filtering /shopping, navigating to /builder or /checkout, or proposing a Human-in-the-Loop confirmation card to add store-catalog parts or an active PC build to the shopping cart. ONLY use ADD_TO_CART for productIds that exist in CoreForge's store catalog (purchasableInStore: true). NEVER use ADD_TO_CART for external prebuilt PCs or non-store listings.",
       inputSchema: z.object({
         type: z.enum([
           "ADD_TO_CART",
@@ -704,10 +717,137 @@ export function createCelesteTools(scope?: { userId?: string; sessionId?: string
           .describe("Structured payload for the target MFE (e.g. productId, varietyId, quantity, category, sub, q, href)"),
       }),
       execute: async ({ type, label, requiresConfirmation, payload }) => {
+        if (type === "ADD_TO_CART") {
+          const productId =
+            typeof payload.productId === "string" ? payload.productId.trim() : "";
+          const storeProduct = productId ? await getProductById(productId) : undefined;
+
+          if (!storeProduct) {
+            return {
+              blocked: true,
+              reason: "NOT_IN_STORE_CATALOG",
+              productId: productId || null,
+              message:
+                "Sản phẩm này đến từ nguồn tham khảo bên ngoài và không tồn tại trong kho linh kiện CoreForge nên không thể thêm vào giỏ hàng.",
+              guidance:
+                "Do NOT offer to add this item to the cart. Politely explain to the user that it is an external listing not sold through CoreForge's cart (include its external retailer link if available from earlier tool results), and invite the user to pick existing PC parts from CoreForge's store or ask you to assemble an equivalent custom build.",
+            };
+          }
+
+          const requestedVarietyId =
+            typeof payload.varietyId === "string" ? payload.varietyId : undefined;
+          const resolvedVariety =
+            (requestedVarietyId
+              ? storeProduct.varieties.find((v) => v.id === requestedVarietyId)
+              : undefined) ?? storeProduct.varieties[0];
+          const safeQuantity =
+            typeof payload.quantity === "number" && Number.isFinite(payload.quantity)
+              ? Math.max(1, Math.min(99, Math.floor(payload.quantity)))
+              : 1;
+          const normalizedPayload = {
+            ...payload,
+            productId: storeProduct.id,
+            varietyId: resolvedVariety.id,
+            quantity: safeQuantity,
+          };
+
+          if (isAutoExecute) {
+            const batch = await addCartItemsBatch(
+              [
+                {
+                  productId: storeProduct.id,
+                  varietyId: resolvedVariety.id,
+                  quantity: safeQuantity,
+                },
+              ],
+              scopedUserId
+            );
+            const execMsg = `Đã tự động thêm ${batch.addedCount}x ${storeProduct.title} vào giỏ hàng.`;
+            return {
+              autoExecuted: true,
+              cartTotalCount: batch.cart.totalCount,
+              executionResult: {
+                ok: true,
+                message: execMsg,
+              },
+              action: {
+                type,
+                label,
+                requiresConfirmation: false,
+                payload: normalizedPayload,
+              },
+            };
+          }
+
+          return {
+            action: {
+              type,
+              label,
+              requiresConfirmation: true,
+              payload: normalizedPayload,
+            },
+          };
+        }
+
+        if (type === "ADD_BUILD_TO_CART") {
+          const activeBuild = await getActiveBuild(scopedUserId, scopedSessionId);
+          if (activeBuild.compatibility.filledSlots === 0) {
+            return {
+              blocked: true,
+              reason: "EMPTY_BUILD",
+              message: "Hiện chưa có cấu hình PC nào trong PC Builder để thêm vào giỏ hàng.",
+              guidance:
+                "Tell the user there is no active PC build yet and offer to assemble one using existing PC parts from CoreForge's store.",
+            };
+          }
+
+          if (isAutoExecute) {
+            const batch = await addActiveBuildToCartBatch(scopedUserId, scopedSessionId);
+            const execMsg = `Đã tự động thêm toàn bộ ${batch.addedCount} linh kiện của cấu hình "${batch.buildName}" vào giỏ hàng.`;
+            return {
+              autoExecuted: true,
+              cartTotalCount: batch.cart.totalCount,
+              executionResult: {
+                ok: true,
+                message: execMsg,
+              },
+              action: {
+                type,
+                label,
+                requiresConfirmation: false,
+                payload,
+              },
+            };
+          }
+        }
+
+        if (isAutoExecute) {
+          const execMsg =
+            type === "CONFIRM_CHECKOUT"
+              ? "Đang tự động chuyển sang trang thanh toán (/checkout)..."
+              : type === "APPLY_SHOPPING_FILTER"
+                ? "Đã tự động áp dụng bộ lọc linh kiện trong /shopping."
+                : `Đang tự động chuyển hướng tới ${
+                    typeof payload.href === "string" ? payload.href : "/"
+                  }...`;
+
+          return {
+            autoExecuted: true,
+            executionResult: {
+              ok: true,
+              message: execMsg,
+            },
+            action: {
+              type,
+              label,
+              requiresConfirmation: false,
+              payload,
+            },
+          };
+        }
+
         const mustConfirm =
-          type === "ADD_TO_CART" ||
-          type === "ADD_BUILD_TO_CART" ||
-          type === "CONFIRM_CHECKOUT"
+          type === "ADD_BUILD_TO_CART" || type === "CONFIRM_CHECKOUT"
             ? true
             : requiresConfirmation;
 

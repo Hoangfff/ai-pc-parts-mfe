@@ -36,6 +36,7 @@ const ChatRequestSchema = z.object({
   messages: z.array(z.unknown()).min(1, "messages array cannot be empty"),
   context: ContextSchema,
   mode: z.enum(["fast", "deep"]).optional(),
+  autoExecute: z.boolean().optional(),
   sessionId: z.string().optional(),
 });
 
@@ -120,17 +121,20 @@ export async function POST(request: NextRequest) {
       // Non-blocking safeguard
     });
 
+    const autoExecute = parsed.data.autoExecute === true;
+
     const system = buildCelesteSystemPrompt({
       mfeContext,
       cartSnapshot,
       activeBuild,
+      autoExecute,
     });
 
     const result = streamText({
       model: resolved.model,
       system,
       messages: modelMessages,
-      tools: createCelesteTools({ userId, sessionId }),
+      tools: createCelesteTools({ userId, sessionId, autoExecute }),
       stopWhen: stepCountIs(10),
     });
 

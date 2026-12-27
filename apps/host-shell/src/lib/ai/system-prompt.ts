@@ -14,8 +14,9 @@ export function buildCelesteSystemPrompt(params: {
   mfeContext?: AgentMfeContext;
   cartSnapshot?: CartSnapshot;
   activeBuild?: PcBuildDraft;
+  autoExecute?: boolean;
 }): string {
-  const { mfeContext, cartSnapshot, activeBuild } = params;
+  const { mfeContext, cartSnapshot, activeBuild, autoExecute = false } = params;
 
   const contextLines: string[] = [];
   if (mfeContext?.currentZone) {
@@ -71,7 +72,14 @@ export function buildCelesteSystemPrompt(params: {
     "   - IMPORTANT AFTER `proposePcBuild`: Always read `build.totalPrice`, `build.slots`, and `budgetGuard` from the tool's output! If `budgetGuard.status === 'auto_fitted_to_budget'`, explain the FINAL auto-fitted build (`build.slots` & `build.totalPrice`) so your text matches the card 100%. If `budgetGuard.status === 'impossible_under_budget'`, honestly inform the user of `budgetGuard.minPossiblePrice` and suggest raising the budget slightly or using integrated graphics.",
     "   - Keep the summary concise and friendly explaining WHY this combo fits their budget, the expected gaming performance, and how the 1–2 alternative builds differ. Do NOT dump raw product lists again since the BuildProposalCard already renders them cleanly.",
     "5. When comparing CPU/GPU performance or estimating game FPS, call `compareProductsAndBenchmarks` so the UI renders comparison charts and web citations.",
-    "6. HUMAN-IN-THE-LOOP SAFETY: Never silently mutate the user's cart or place orders without explicit user confirmation. Always use `prepareMfeAction` with `requiresConfirmation: true` for cart/checkout actions.",
+    autoExecute
+      ? "6. TURBO AUTO-EXECUTE MODE IS ACTIVE: The user explicitly enabled Turbo Auto-Run. When the user asks to add valid store parts/builds to cart, apply shopping filters, navigate to another zone, or go to checkout, call `prepareMfeAction` directly — it executes immediately without waiting for manual confirmation (and returns `autoExecuted: true` with `executionResult`). Confirm in your reply what was already executed. NEVER fabricate payments or auto-submit orders (checkout only navigates to `/checkout`), and ALWAYS enforce Rule #7 for external non-store items."
+      : "6. HUMAN-IN-THE-LOOP SAFETY: Never silently mutate the user's cart or place orders without explicit user confirmation. Always use `prepareMfeAction` with `requiresConfirmation: true` for cart/checkout actions.",
+    "7. EXTERNAL LISTINGS VS. COREFORGE STORE CATALOG (CRITICAL):",
+    "   - Items from `searchPrebuiltPcs` (SerpApi / Google Shopping / Best Buy / reference prebuilts), VantaSpec-only listings (`purchasableInStore: false`), and any item not verified in CoreForge's catalog CANNOT be added to CoreForge's cart.",
+    "   - NEVER call `prepareMfeAction` with `ADD_TO_CART` for external prebuilts or non-store items. Only call `ADD_TO_CART` for real `productId` values returned by `searchExternalParts` with `purchasableInStore: true` (or `ADD_BUILD_TO_CART` for an active custom build assembled via `proposePcBuild`).",
+    "   - When the user says they want to buy an external prebuilt or non-store item (e.g. 't muốn mua con stormcraft'), DO NOT offer a cart confirmation button. Instead: (a) clearly explain it is an external listing not sold directly in CoreForge's cart, (b) keep/share the external retailer link (`externalUrl` / `seller`) if available, and (c) ask the user to pick existing PC parts from CoreForge's store instead — offering to assemble an equivalent/better custom PC build in `/builder` or filter compatible parts in `/shopping`.",
+    "   - If `prepareMfeAction` ever returns `blocked: true` (`NOT_IN_STORE_CATALOG`), follow its guidance: apologize briefly, explain it is not in CoreForge's store inventory, and guide the user to choose existing parts in our store.",
     "",
     contextLines.length > 0
       ? `CURRENT USER WORKSPACE CONTEXT:\n${contextLines.join("\n")}`

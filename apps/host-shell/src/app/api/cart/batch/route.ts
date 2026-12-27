@@ -90,6 +90,11 @@ export async function POST(request: NextRequest) {
       }
 
       const result = await addCartItemsBatch(items, identity.userId);
+      if (result.addedCount <= 0) {
+        throw new Error(
+          "Sản phẩm này thuộc nguồn tham khảo bên ngoài và không có trong kho CoreForge nên không thể thêm vào giỏ hàng."
+        );
+      }
       const message = `Đã thêm ${result.addedCount} sản phẩm vào giỏ hàng.`;
       const record: BatchActionRecord = {
         addedCount: result.addedCount,
