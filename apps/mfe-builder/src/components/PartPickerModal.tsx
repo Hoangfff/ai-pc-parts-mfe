@@ -9,6 +9,7 @@ import {
 import {
   fetchProducts,
   type CatalogProduct,
+  type PcBuildSlotItem,
   type PcBuildSlotKey,
 } from "@repo/core-shared";
 import { Badge, Button } from "@repo/ui";
@@ -27,11 +28,19 @@ const SLOT_TO_CATEGORY: Record<PcBuildSlotKey, { categoryId: string; title: stri
 
 interface PartPickerModalProps {
   slot: PcBuildSlotKey;
+  currentItem?: PcBuildSlotItem;
   onSelect: (productId: string) => void;
+  onClear?: () => void;
   onClose: () => void;
 }
 
-export function PartPickerModal({ slot, onSelect, onClose }: PartPickerModalProps) {
+export function PartPickerModal({
+  slot,
+  currentItem,
+  onSelect,
+  onClear,
+  onClose,
+}: PartPickerModalProps) {
   const meta = SLOT_TO_CATEGORY[slot];
   const [query, setQuery] = useState("");
   const [products, setProducts] = useState<CatalogProduct[]>([]);
@@ -96,6 +105,24 @@ export function PartPickerModal({ slot, onSelect, onClose }: PartPickerModalProp
             ✕ Đóng
           </Button>
         </div>
+
+        {currentItem && onClear && (
+          <div className={styles.currentPartBar}>
+            <div className={styles.currentPartText}>
+              <span className={styles.currentPartLabel}>Đang lắp trong khe này</span>
+              <span className={styles.currentPartName}>
+                {currentItem.title} — ${currentItem.price.toFixed(2)}
+              </span>
+            </div>
+            <button
+              type="button"
+              className={styles.modalRemoveBtn}
+              onClick={onClear}
+            >
+              ✕ Gỡ linh kiện khỏi khe này
+            </button>
+          </div>
+        )}
 
         <input
           type="text"

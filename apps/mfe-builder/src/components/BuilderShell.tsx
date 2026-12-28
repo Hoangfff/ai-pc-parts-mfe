@@ -142,19 +142,37 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
                   <div className={styles.nodeGrid}>
                     {BUILD_SLOTS.map(({ key, label, icon }) => {
                       const installed = build?.slots[key];
+                      const isBusy = busySlot === key;
                       return (
-                        <button
-                          key={key}
-                          type="button"
-                          className={`${styles.hwNode} ${installed ? styles.hwNodeActive : ""}`}
-                          onClick={() => setPickerSlot(key)}
-                        >
-                          <span className={styles.hwNodeIcon}>{icon}</span>
-                          <span className={styles.hwNodeLabel}>{label}</span>
-                          <span className={styles.hwNodeValue}>
-                            {installed ? installed.brand : "+ Chưa lắp"}
-                          </span>
-                        </button>
+                        <div key={key} className={styles.hwNodeWrap}>
+                          <button
+                            type="button"
+                            className={`${styles.hwNode} ${installed ? styles.hwNodeActive : ""}`}
+                            onClick={() => setPickerSlot(key)}
+                            disabled={isBusy}
+                          >
+                            <span className={styles.hwNodeIcon}>{icon}</span>
+                            <span className={styles.hwNodeLabel}>{label}</span>
+                            <span className={styles.hwNodeValue}>
+                              {installed ? installed.brand : "+ Chưa lắp"}
+                            </span>
+                          </button>
+                          {installed && (
+                            <button
+                              type="button"
+                              className={styles.hwNodeClearBtn}
+                              title={`Gỡ ${label}`}
+                              aria-label={`Gỡ ${label}`}
+                              disabled={isBusy}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void swapSlot(key, null);
+                              }}
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
@@ -223,11 +241,11 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
                               <button
                                 type="button"
                                 className={styles.clearBtn}
-                                title="Bỏ linh kiện"
+                                title={`Gỡ ${label} khỏi cấu hình`}
                                 disabled={isBusy}
                                 onClick={() => void swapSlot(key, null)}
                               >
-                                ✕
+                                ✕ Gỡ
                               </button>
                             )}
                           </div>
@@ -359,11 +377,17 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
       {pickerSlot && (
         <PartPickerModal
           slot={pickerSlot}
+          currentItem={build?.slots[pickerSlot]}
           onClose={() => setPickerSlot(null)}
           onSelect={(productId) => {
             const targetSlot = pickerSlot;
             setPickerSlot(null);
             void swapSlot(targetSlot, productId);
+          }}
+          onClear={() => {
+            const targetSlot = pickerSlot;
+            setPickerSlot(null);
+            void swapSlot(targetSlot, null);
           }}
         />
       )}

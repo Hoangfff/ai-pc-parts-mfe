@@ -137,11 +137,17 @@
   gap: 0.6rem;
 }
 
+.hwNodeWrap {
+  position: relative;
+  display: flex;
+}
+
 .hwNode {
+  width: 100%;
   background: rgba(18, 18, 24, 0.88);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  padding: 0.65rem 0.7rem;
+  padding: 0.65rem 1.7rem 0.65rem 0.7rem;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -149,6 +155,37 @@
   cursor: pointer;
   color: var(--text-secondary);
   transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.hwNodeClearBtn {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(20, 12, 14, 0.9);
+  color: #fca5a5;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.hwNodeClearBtn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: var(--color-danger);
+  color: #fecaca;
+}
+
+.hwNodeClearBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .hwNode:hover {
@@ -265,18 +302,27 @@
 }
 
 .clearBtn {
-  background: transparent;
-  border: 1px solid var(--border-strong);
-  color: var(--text-muted);
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
   border-radius: 6px;
-  padding: 0.25rem 0.45rem;
+  padding: 0.26rem 0.55rem;
   cursor: pointer;
   font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.clearBtn:hover {
-  color: var(--color-danger);
+.clearBtn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fecaca;
   border-color: var(--color-danger);
+}
+
+.clearBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .issuePanel {
@@ -425,6 +471,61 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.75rem;
+}
+
+.currentPartBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(217, 160, 0, 0.35);
+  background: rgba(217, 160, 0, 0.08);
+}
+
+.currentPartText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.currentPartLabel {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+
+.currentPartName {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modalRemoveBtn {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+  border-radius: var(--radius-pill);
+  padding: 0.32rem 0.75rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.modalRemoveBtn:hover {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: var(--color-danger);
+  color: #fecaca;
 }
 
 .searchInput {
