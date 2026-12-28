@@ -140,7 +140,7 @@ export async function executeConfirmedAgentAction(
       const varietyId = typeof payload.varietyId === "string" ? payload.varietyId : "standard";
       const quantity = typeof payload.quantity === "number" ? payload.quantity : 1;
       if (!productId) {
-        return { ok: false, message: "Thiếu mã sản phẩm (productId)." };
+        return { ok: false, message: "Missing product ID." };
       }
       const res = await addBuildToCartBatchApi({
         actionId,
@@ -150,10 +150,10 @@ export async function executeConfirmedAgentAction(
         return {
           ok: false,
           message:
-            "Sản phẩm này không thuộc kho linh kiện CoreForge nên không thể thêm vào giỏ hàng.",
+            "This external item is not in the CoreForge store catalog and cannot be added to cart.",
         };
       }
-      const message = res.message ?? `Đã thêm ${quantity} sản phẩm vào giỏ hàng.`;
+      const message = res.message ?? `Added ${quantity} item(s) to your cart.`;
       if (actionId) {
         markActionExecuted(actionId, { ok: true, message, actionType: action.type });
       }
@@ -191,12 +191,12 @@ export async function executeConfirmedAgentAction(
       if (!res.alreadyExecuted && (res.addedCount ?? 0) <= 0) {
         return {
           ok: false,
-          message: "Không có linh kiện hợp lệ nào trong cấu hình để thêm vào giỏ hàng.",
+          message: "No valid parts in the build to add to cart.",
         };
       }
       const message =
         res.message ??
-        `Đã thêm toàn bộ ${res.addedCount ?? 0} linh kiện vào giỏ hàng.`;
+        `Added all ${res.addedCount ?? 0} parts to your cart.`;
       if (actionId) {
         markActionExecuted(actionId, { ok: true, message, actionType: action.type });
       }
@@ -216,7 +216,7 @@ export async function executeConfirmedAgentAction(
           window.location.assign(targetHref);
         }
       }
-      const message = "Đã áp dụng bộ lọc sản phẩm.";
+      const message = "Product filters applied.";
       if (actionId) {
         markActionExecuted(actionId, { ok: true, message, actionType: action.type });
       }
@@ -226,11 +226,11 @@ export async function executeConfirmedAgentAction(
     case "LOAD_PC_BUILD":
     case "SWAP_BUILD_PART": {
       dispatchAgentAction(action);
-      return { ok: true, message: "Đã đồng bộ cấu hình PC." };
+      return { ok: true, message: "PC build synced." };
     }
 
     case "CONFIRM_CHECKOUT": {
-      const message = "Đang chuyển sang trang thanh toán...";
+      const message = "Navigating to checkout...";
       if (actionId) {
         markActionExecuted(actionId, { ok: true, message, actionType: action.type });
       }
@@ -242,7 +242,7 @@ export async function executeConfirmedAgentAction(
 
     case "NAVIGATE_ZONE": {
       const href = typeof payload.href === "string" ? payload.href : "/";
-      const message = `Đang chuyển hướng tới ${href}...`;
+      const message = `Navigating to ${href}...`;
       if (actionId) {
         markActionExecuted(actionId, { ok: true, message, actionType: action.type });
       }
@@ -254,7 +254,7 @@ export async function executeConfirmedAgentAction(
 
     default: {
       dispatchAgentAction(action);
-      const message = `Đã thực thi hành động ${action.type}.`;
+      const message = `Executed action ${action.type}.`;
       if (actionId) {
         markActionExecuted(actionId, { ok: true, message, actionType: action.type });
       }

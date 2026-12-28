@@ -25,7 +25,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json(
       {
         code: "AUTH_REQUIRED",
-        error: "Vui lòng đăng nhập để chỉnh sửa thông tin tài khoản.",
+        error: "Please sign in to edit your account profile.",
       },
       { status: 401 }
     );

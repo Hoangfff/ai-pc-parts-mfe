@@ -44,7 +44,7 @@ export function AuthModal({
       onSuccess?.({ authenticated: res.authenticated, user: res.user });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Xác thực thất bại.");
+      setError(err instanceof Error ? err.message : "Authentication failed.");
     } finally {
       setBusy(false);
     }
@@ -55,7 +55,7 @@ export function AuthModal({
       className={styles.overlay}
       role="dialog"
       aria-modal="true"
-      aria-label={mode === "register" ? "Đăng ký tài khoản CoreForge" : "Đăng nhập CoreForge"}
+      aria-label={mode === "register" ? "Create CoreForge Account" : "Sign In to CoreForge"}
       onClick={onClose}
     >
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
@@ -63,14 +63,14 @@ export function AuthModal({
           <div>
             <div className={styles.eyebrow}>✦ CoreForge Account</div>
             <h2 className={styles.title}>
-              {mode === "register" ? "Tạo tài khoản mới" : "Đăng nhập tài khoản"}
+              {mode === "register" ? "Create New Account" : "Sign In to Account"}
             </h2>
           </div>
           <button
             type="button"
             className={styles.closeBtn}
             onClick={onClose}
-            aria-label="Đóng"
+            aria-label="Close"
           >
             ✕
           </button>
@@ -79,8 +79,8 @@ export function AuthModal({
         {reasonMessage && <div className={styles.reasonBox}>{reasonMessage}</div>}
 
         <div className={styles.preserveNote}>
-          ✓ Toàn bộ <strong>giỏ hàng, cấu hình PC Builder và lịch sử chat</strong> bạn đang thao
-          tác ở chế độ Khách sẽ được <strong>giữ nguyên 100%</strong> sau khi đăng nhập.
+          ✓ Your entire <strong>cart, PC Builder draft, and chat history</strong> from Guest mode
+          will be <strong>preserved 100%</strong> after signing in.
         </div>
 
         <div className={styles.tabs} role="tablist">
@@ -94,7 +94,7 @@ export function AuthModal({
               setError(null);
             }}
           >
-            Đăng nhập
+            Sign In
           </button>
           <button
             type="button"
@@ -106,18 +106,18 @@ export function AuthModal({
               setError(null);
             }}
           >
-            Đăng ký mới
+            Create Account
           </button>
         </div>
 
         <form className={styles.form} onSubmit={handleSubmit}>
           {mode === "register" && (
             <label className={styles.field}>
-              <span>Họ và tên</span>
+              <span>Full Name</span>
               <input
                 type="text"
                 className={styles.input}
-                placeholder="VD: Nguyễn Văn A"
+                placeholder="e.g. John Doe"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
@@ -141,11 +141,11 @@ export function AuthModal({
           </label>
 
           <label className={styles.field}>
-            <span>Mật khẩu</span>
+            <span>Password</span>
             <input
               type="password"
               className={styles.input}
-              placeholder="Tối thiểu 6 ký tự"
+              placeholder="At least 6 characters"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -158,10 +158,10 @@ export function AuthModal({
           <div className={styles.actions}>
             <Button type="submit" variant="accent" size="lg" pill fullWidth disabled={busy}>
               {busy
-                ? "Đang xử lý..."
+                ? "Processing..."
                 : mode === "register"
-                  ? "Đăng ký & Tiếp tục ▸"
-                  : "Đăng nhập & Tiếp tục ▸"}
+                  ? "Create Account & Continue ▸"
+                  : "Sign In & Continue ▸"}
             </Button>
           </div>
         </form>

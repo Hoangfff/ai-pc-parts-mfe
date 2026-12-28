@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
     const executeBatch = async (): Promise<BatchActionRecord> => {
       if (body.fromActiveBuild) {
         const result = await addActiveBuildToCartBatch(identity.userId, identity.sessionId);
-        const message = `Đã thêm toàn bộ ${result.addedCount} linh kiện của cấu hình "${result.buildName}" vào giỏ hàng.`;
+        const message = `Added all ${result.addedCount} parts from "${result.buildName}" to your cart.`;
         const record: BatchActionRecord = {
           addedCount: result.addedCount,
           buildName: result.buildName,
@@ -87,20 +87,20 @@ export async function POST(request: NextRequest) {
 
       const items = Array.isArray(body.items) ? body.items : [];
       if (items.length === 0) {
-        throw new Error("Danh sách linh kiện cần thêm vào giỏ hàng đang trống.");
+        throw new Error("The list of parts to add to cart is empty.");
       }
 
       const result = await addCartItemsBatch(items, identity.userId);
       if (result.addedCount <= 0) {
         throw new Error(
-          "Sản phẩm này thuộc nguồn tham khảo bên ngoài và không có trong kho CoreForge nên không thể thêm vào giỏ hàng."
+          "This external reference listing is not in the CoreForge store catalog and cannot be added to cart."
         );
       }
       const trimmedBuildName =
         typeof body.buildName === "string" && body.buildName.trim() ? body.buildName.trim() : undefined;
       const message = trimmedBuildName
-        ? `Đã thêm toàn bộ ${result.addedCount} linh kiện của cấu hình "${trimmedBuildName}" vào giỏ hàng.`
-        : `Đã thêm ${result.addedCount} sản phẩm vào giỏ hàng.`;
+        ? `Added all ${result.addedCount} parts from "${trimmedBuildName}" to your cart.`
+        : `Added ${result.addedCount} item(s) to your cart.`;
       const record: BatchActionRecord = {
         addedCount: result.addedCount,
         buildName: trimmedBuildName,
@@ -135,7 +135,7 @@ export async function POST(request: NextRequest) {
     }
   } catch (err) {
     const message =
-      err instanceof Error ? err.message : "Không thể thêm bộ linh kiện vào giỏ hàng.";
+      err instanceof Error ? err.message : "Failed to add parts to cart.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

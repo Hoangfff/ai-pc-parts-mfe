@@ -249,11 +249,11 @@ export async function dbCreateAppUser(rec: StoredAppUser): Promise<StoredAppUser
         if (error.message.includes("does not exist") || error.code === "42P01") {
           globalForAuth.__coreforgeAppUsersTableUnavailable = true;
         } else if (error.code === "23505") {
-          throw new Error("Email này đã được đăng ký. Vui lòng đăng nhập.");
+          throw new Error("This email is already registered. Please sign in.");
         }
       }
     } catch (err) {
-      if (err instanceof Error && err.message.includes("đã được đăng ký")) {
+      if (err instanceof Error && err.message.includes("already registered")) {
         throw err;
       }
       // Graceful fallback to memory map if Supabase table is not provisioned yet

@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     attachAuthCookie(response, user.id);
     return response;
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Đăng ký thất bại.";
+    const message = err instanceof Error ? err.message : "Registration failed.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

@@ -156,7 +156,7 @@ export function SiteHeader({
                 <a
                   href="/profile"
                   className={styles.memberPill}
-                  title={`Tài khoản: ${auth.user.name} (${auth.user.email})`}
+                  title={`Account: ${auth.user.name} (${auth.user.email})`}
                 >
                   <span className={styles.memberAvatar}>{auth.user.avatarInitials}</span>
                   <span className={styles.memberName}>{auth.user.name}</span>
@@ -165,9 +165,9 @@ export function SiteHeader({
                   type="button"
                   className={styles.logoutBtn}
                   onClick={() => void logoutApi()}
-                  title="Đăng xuất về chế độ Khách"
+                  title="Sign out to Guest mode"
                 >
-                  Thoát
+                  Sign Out
                 </button>
               </div>
             ) : (
@@ -175,10 +175,10 @@ export function SiteHeader({
                 type="button"
                 className={styles.guestAuthBtn}
                 onClick={() => setAuthModalOpen(true)}
-                title="Đang dùng chế độ Khách — bấm để Đăng nhập hoặc Đăng ký"
+                title="Browsing as Guest — click to Sign In or Register"
               >
                 <span>👤</span>
-                <span>Khách • Đăng nhập</span>
+                <span>Guest • Sign In</span>
               </button>
             )}
             <a

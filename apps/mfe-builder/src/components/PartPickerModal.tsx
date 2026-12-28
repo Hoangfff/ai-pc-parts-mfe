@@ -98,18 +98,18 @@ export function PartPickerModal({
       <div className={styles.modalCard}>
         <div className={styles.modalHeader}>
           <div>
-            <h2 className={styles.panelTitle}>Chọn linh kiện: {meta.title}</h2>
-            <span className={styles.mutedSub}>Dữ liệu kéo trực tiếp từ External Hardware APIs</span>
+            <h2 className={styles.panelTitle}>Pick Part: {meta.title}</h2>
+            <span className={styles.mutedSub}>Live catalog fetched from External Hardware APIs</span>
           </div>
           <Button variant="ghost" size="sm" onClick={onClose}>
-            ✕ Đóng
+            ✕ Close
           </Button>
         </div>
 
         {currentItem && onClear && (
           <div className={styles.currentPartBar}>
             <div className={styles.currentPartText}>
-              <span className={styles.currentPartLabel}>Đang lắp trong khe này</span>
+              <span className={styles.currentPartLabel}>Currently installed in this slot</span>
               <span className={styles.currentPartName}>
                 {currentItem.title} — ${currentItem.price.toFixed(2)}
               </span>
@@ -119,7 +119,7 @@ export function PartPickerModal({
               className={styles.modalRemoveBtn}
               onClick={onClear}
             >
-              ✕ Gỡ linh kiện khỏi khe này
+              ✕ Remove part from slot
             </button>
           </div>
         )}
@@ -127,7 +127,7 @@ export function PartPickerModal({
         <input
           type="text"
           className={styles.searchInput}
-          placeholder={`Tìm ${meta.title} theo tên, hãng, socket (VD: AM5, RTX, DDR5, 850W)...`}
+          placeholder={`Search ${meta.title} by name, brand, socket (e.g. AM5, RTX, DDR5, 850W)...`}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           autoFocus
@@ -135,11 +135,11 @@ export function PartPickerModal({
 
         <div className={styles.modalList}>
           {isLoading ? (
-            <div className={styles.emptyMsg}>Đang tải danh sách linh kiện từ nguồn ngoài...</div>
+            <div className={styles.emptyMsg}>Loading parts from external hardware sources...</div>
           ) : error ? (
             <div className={styles.errorBox}>{error}</div>
           ) : products.length === 0 ? (
-            <div className={styles.emptyMsg}>Không tìm thấy linh kiện phù hợp.</div>
+            <div className={styles.emptyMsg}>No matching parts found.</div>
           ) : (
             products.map((item, idx) => {
               const windowStart = Math.max(0, idx - 2);
@@ -165,7 +165,7 @@ export function PartPickerModal({
                 <div className={styles.pickerRight}>
                   <span className={styles.priceVal}>${item.price.toFixed(2)}</span>
                   <Button variant="accent" size="sm" pill onClick={() => onSelect(item.id)}>
-                    Chọn ▸
+                    Select ▸
                   </Button>
                 </div>
               </div>

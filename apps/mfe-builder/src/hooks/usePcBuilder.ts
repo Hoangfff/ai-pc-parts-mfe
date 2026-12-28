@@ -30,7 +30,7 @@ export function usePcBuilder() {
       const next = await fetchBuildDraft();
       setBuild(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải cấu hình PC.");
+      setError(err instanceof Error ? err.message : "Failed to load PC build.");
     } finally {
       setIsLoading(false);
     }
@@ -78,7 +78,7 @@ export function usePcBuilder() {
       const next = await swapBuildPartApi({ slot, productId });
       setBuild(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể cập nhật linh kiện.");
+      setError(err instanceof Error ? err.message : "Failed to update part.");
     } finally {
       setBusySlot(null);
     }
@@ -96,7 +96,7 @@ export function usePcBuilder() {
         });
         setBuild(next);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Không thể cập nhật ngân sách.");
+        setError(err instanceof Error ? err.message : "Failed to update budget.");
       }
     },
     [build]
@@ -109,7 +109,7 @@ export function usePcBuilder() {
       const next = await clearBuildDraftApi();
       setBuild(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể xóa cấu hình.");
+      setError(err instanceof Error ? err.message : "Failed to reset build.");
     }
   }, []);
 
@@ -124,7 +124,7 @@ export function usePcBuilder() {
       setFeedback(res.message);
       return res.ok;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể thêm cấu hình vào giỏ.");
+      setError(err instanceof Error ? err.message : "Failed to add build to cart.");
       return false;
     } finally {
       setIsAddingToCart(false);

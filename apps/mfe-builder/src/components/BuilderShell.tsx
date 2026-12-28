@@ -20,9 +20,9 @@ const BUILD_SLOTS: Array<{ key: PcBuildSlotKey; label: string; icon: string }> =
   { key: "gpu", label: "GPU", icon: "🎮" },
   { key: "ram", label: "RAM", icon: "⚡" },
   { key: "storage", label: "SSD / Storage", icon: "💾" },
-  { key: "psu", label: "PSU (Nguồn)", icon: "🔌" },
-  { key: "cooler", label: "Tản nhiệt", icon: "❄️" },
-  { key: "case", label: "Case / Vỏ máy", icon: "🖥️" },
+  { key: "psu", label: "PSU (Power)", icon: "🔌" },
+  { key: "cooler", label: "CPU Cooler", icon: "❄️" },
+  { key: "case", label: "PC Case", icon: "🖥️" },
 ];
 
 function estimateGameFps(build: PcBuildDraft | null) {
@@ -101,7 +101,7 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
             </div>
             <div className={styles.headerBtns}>
               <Button variant="outline" size="sm" pill onClick={() => void resetBuild()}>
-                Làm mới cấu hình
+                Reset Build
               </Button>
               <Button
                 variant="accent"
@@ -113,7 +113,7 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
                   if (ok) navigateWithProgress("/checkout");
                 }}
               >
-                {isAddingToCart ? "Đang thêm..." : "Thêm cả bộ vào giỏ ▸"}
+                {isAddingToCart ? "Adding..." : "Add Full Build to Cart ▸"}
               </Button>
             </div>
           </div>
@@ -127,7 +127,7 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
               <div className={styles.panelHead}>
                 <h2 className={styles.panelTitle}>1. PC Configurator Blueprint</h2>
                 <Badge variant={compat?.compatible ? "success" : "deal"}>
-                  {compat ? `${compat.filledSlots}/${compat.totalSlots} khe` : "0/8 khe"}
+                  {compat ? `${compat.filledSlots}/${compat.totalSlots} slots` : "0/8 slots"}
                 </Badge>
               </div>
 
@@ -154,15 +154,15 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
                             <span className={styles.hwNodeIcon}>{icon}</span>
                             <span className={styles.hwNodeLabel}>{label}</span>
                             <span className={styles.hwNodeValue}>
-                              {installed ? installed.brand : "+ Chưa lắp"}
+                              {installed ? installed.brand : "+ Empty"}
                             </span>
                           </button>
                           {installed && (
                             <button
                               type="button"
                               className={styles.hwNodeClearBtn}
-                              title={`Gỡ ${label}`}
-                              aria-label={`Gỡ ${label}`}
+                              title={`Remove ${label}`}
+                              aria-label={`Remove ${label}`}
                               disabled={isBusy}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -180,8 +180,9 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
               </div>
 
               <p className={styles.hintText}>
-                Mẹo: Nhắn cho <strong>Ask Celeste</strong> bên phải (VD:{" "}
-                <em>&ldquo;Tư vấn PC gaming tầm $1,200&rdquo;</em>) để AI tự lắp linh kiện thực tế và cập nhật trực tiếp vào khung này!
+                Tip: Ask <strong>Celeste</strong> on the right (e.g.{" "}
+                <em>&ldquo;Build a gaming PC around $1,200&rdquo;</em>) to automatically pick
+                compatible hardware and sync directly to this workspace!
               </p>
             </section>
 
@@ -193,13 +194,13 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
                   <h2 className={styles.panelTitle}>2. Parts Matrix &amp; Compatibility</h2>
                   <Badge variant={compat?.compatible ?? true ? "success" : "deal"}>
                     {compat?.compatible ?? true
-                      ? `✓ ${compat?.scorePercent ?? 100}% Tương thích`
-                      : `⚠ Không tương thích (${compat?.scorePercent ?? 0}%)`}
+                      ? `✓ ${compat?.scorePercent ?? 100}% Compatible`
+                      : `⚠ Incompatible (${compat?.scorePercent ?? 0}%)`}
                   </Badge>
                 </div>
 
                 {isLoading ? (
-                  <div className={styles.emptyMsg}>Đang tải bản nháp cấu hình từ Cloud Store...</div>
+                  <div className={styles.emptyMsg}>Loading build draft from Cloud Store...</div>
                 ) : (
                   <div className={styles.slotTable}>
                     {BUILD_SLOTS.map(({ key, label, icon }) => {
@@ -223,7 +224,7 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
                                 </span>
                               </div>
                             ) : (
-                              <span className={styles.slotEmpty}>Chưa chọn linh kiện</span>
+                              <span className={styles.slotEmpty}>No part selected</span>
                             )}
                           </div>
 
@@ -235,17 +236,17 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
                               onClick={() => setPickerSlot(key)}
                               disabled={isBusy}
                             >
-                              {item ? "[Thay đổi]" : "+ Chọn"}
+                              {item ? "[Swap]" : "+ Pick"}
                             </Button>
                             {item && (
                               <button
                                 type="button"
                                 className={styles.clearBtn}
-                                title={`Gỡ ${label} khỏi cấu hình`}
+                                title={`Remove ${label} from build`}
                                 disabled={isBusy}
                                 onClick={() => void swapSlot(key, null)}
                               >
-                                ✕ Gỡ
+                                ✕ Remove
                               </button>
                             )}
                           </div>
@@ -333,12 +334,12 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
                 <div className={styles.budgetSummary}>
                   <div className={styles.metricTop}>
                     <span>
-                      Ngân sách: <strong>${totalPrice.toFixed(2)}</strong> / ${effectiveBudget.toFixed(0)}
+                      Budget: <strong>${totalPrice.toFixed(2)}</strong> / ${effectiveBudget.toFixed(0)}
                     </span>
                     <span style={{ color: overBudget ? "var(--color-danger)" : "var(--color-success)", fontWeight: 700 }}>
                       {overBudget
-                        ? `Vượt $${(totalPrice - effectiveBudget).toFixed(2)}`
-                        : `Còn dư $${(effectiveBudget - totalPrice).toFixed(2)}`}
+                        ? `Over by $${(totalPrice - effectiveBudget).toFixed(2)}`
+                        : `Remaining $${(effectiveBudget - totalPrice).toFixed(2)}`}
                     </span>
                   </div>
                   <div className={styles.barTrack}>
@@ -348,7 +349,7 @@ export function BuilderShell({ initialEmbedded = false }: { initialEmbedded?: bo
                     />
                   </div>
                   <div className={styles.psuHint}>
-                    ⚡ Công suất ước tính: <strong>{compat?.totalWattage ?? 0}W</strong> • Nguồn khuyến nghị:{" "}
+                    ⚡ Estimated Power: <strong>{compat?.totalWattage ?? 0}W</strong> • Recommended PSU:{" "}
                     <strong>≥ {compat?.recommendedPsu ?? 550}W</strong>
                   </div>
                 </div>

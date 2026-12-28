@@ -10,7 +10,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         code: "AUTH_REQUIRED",
-        error: "Vui lòng đăng nhập hoặc đăng ký tài khoản trước khi đặt hàng thanh toán.",
+        error: "Please sign in or create an account before placing an order.",
       },
       { status: 401 }
     );

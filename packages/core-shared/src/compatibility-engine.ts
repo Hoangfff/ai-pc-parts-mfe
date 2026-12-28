@@ -87,7 +87,7 @@ export function checkBuildCompatibility(
       id: "socket-mismatch",
       severity: "error",
       slots: ["cpu", "motherboard"],
-      message: `Socket không tương thích: CPU dùng ${cpuSpecs?.socket} nhưng Mainboard dùng ${moboSpecs?.socket}.`,
+      message: `Socket mismatch: CPU uses ${cpuSpecs?.socket} but Motherboard uses ${moboSpecs?.socket}.`,
     });
   }
 
@@ -103,7 +103,7 @@ export function checkBuildCompatibility(
       id: "ram-type-mismatch",
       severity: "error",
       slots: ["ram", "motherboard"],
-      message: `Chuẩn RAM không tương thích: RAM là ${ramSpecs.ramType} nhưng Mainboard chỉ hỗ trợ ${moboSpecs.ramType}.`,
+      message: `RAM type mismatch: RAM is ${ramSpecs.ramType} but Motherboard only supports ${moboSpecs.ramType}.`,
     });
   }
 
@@ -121,7 +121,7 @@ export function checkBuildCompatibility(
       id: "case-form-factor-mismatch",
       severity: "error",
       slots: ["motherboard", "case"],
-      message: `Case không hỗ trợ kích thước Mainboard ${moboSpecs.formFactor} (Case hỗ trợ: ${caseSpecs.supportedFormFactors.join(", ")}).`,
+      message: `Case does not support ${moboSpecs.formFactor} Motherboards (Case supports: ${caseSpecs.supportedFormFactors.join(", ")}).`,
     });
   }
 
@@ -137,7 +137,7 @@ export function checkBuildCompatibility(
       id: "gpu-clearance-exceeded",
       severity: "error",
       slots: ["gpu", "case"],
-      message: `GPU dài ${gpuSpecs.gpuLengthMm}mm vượt quá không gian tối đa của Case (${caseSpecs.maxGpuLengthMm}mm).`,
+      message: `GPU length (${gpuSpecs.gpuLengthMm}mm) exceeds Case max GPU clearance (${caseSpecs.maxGpuLengthMm}mm).`,
     });
   }
 
@@ -155,14 +155,14 @@ export function checkBuildCompatibility(
         id: "psu-insufficient-critical",
         severity: "error",
         slots: ["psu"],
-        message: `Nguồn ${psuSpecs.psuWattage}W không đủ tải công suất ước tính ${totalWattage}W (khuyến nghị tối thiểu ${recommendedPsu}W).`,
+        message: `PSU (${psuSpecs.psuWattage}W) is insufficient for estimated ${totalWattage}W load (recommended: ${recommendedPsu}W+).`,
       });
     } else if (psuSpecs.psuWattage < recommendedPsu) {
       issues.push({
         id: "psu-headroom-warning",
         severity: "warning",
         slots: ["psu"],
-        message: `Nguồn ${psuSpecs.psuWattage}W sát ngưỡng tải (${totalWattage}W). Nên dùng từ ${recommendedPsu}W để an toàn hơn.`,
+        message: `PSU (${psuSpecs.psuWattage}W) is close to estimated ${totalWattage}W load. Consider ${recommendedPsu}W+ for headroom.`,
       });
     }
   }
@@ -181,7 +181,7 @@ export function checkBuildCompatibility(
         id: "cooler-socket-mismatch",
         severity: "error",
         slots: ["cpu", "cooler"],
-        message: `Tản nhiệt CPU không liệt kê hỗ trợ socket ${cpuSpecs?.socket}.`,
+        message: `CPU cooler does not list compatibility for socket ${cpuSpecs?.socket}.`,
       });
     }
   }
@@ -195,7 +195,7 @@ export function checkBuildCompatibility(
         id: "missing-essential-parts",
         severity: "warning",
         slots: missingEssentials,
-        message: `Cấu hình chưa đủ linh kiện cốt lõi: thiếu ${missingEssentials
+        message: `Missing essential core parts: ${missingEssentials
           .map((s) => s.toUpperCase())
           .join(", ")}.`,
       });
