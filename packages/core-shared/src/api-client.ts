@@ -219,6 +219,7 @@ export interface CartBatchResult extends CartSnapshot {
 export async function addBuildToCartBatchApi(payload: {
   actionId?: string;
   fromActiveBuild?: boolean;
+  buildName?: string;
   items?: Array<{ productId: string; varietyId?: string; quantity?: number }>;
 }): Promise<CartBatchResult> {
   const result = await requestJson<CartBatchResult>("/api/cart/batch", {

@@ -35,6 +35,7 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as {
       actionId?: string;
       fromActiveBuild?: boolean;
+      buildName?: string;
       items?: Array<{ productId: string; varietyId?: string; quantity?: number }>;
     };
 
@@ -95,9 +96,14 @@ export async function POST(request: NextRequest) {
           "Sản phẩm này thuộc nguồn tham khảo bên ngoài và không có trong kho CoreForge nên không thể thêm vào giỏ hàng."
         );
       }
-      const message = `Đã thêm ${result.addedCount} sản phẩm vào giỏ hàng.`;
+      const trimmedBuildName =
+        typeof body.buildName === "string" && body.buildName.trim() ? body.buildName.trim() : undefined;
+      const message = trimmedBuildName
+        ? `Đã thêm toàn bộ ${result.addedCount} linh kiện của cấu hình "${trimmedBuildName}" vào giỏ hàng.`
+        : `Đã thêm ${result.addedCount} sản phẩm vào giỏ hàng.`;
       const record: BatchActionRecord = {
         addedCount: result.addedCount,
+        buildName: trimmedBuildName,
         message,
         executedAt: new Date().toISOString(),
       };

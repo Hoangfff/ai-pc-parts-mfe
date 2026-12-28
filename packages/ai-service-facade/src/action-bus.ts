@@ -161,10 +161,33 @@ export async function executeConfirmedAgentAction(
     }
 
     case "ADD_BUILD_TO_CART": {
-      const res = await addBuildToCartBatchApi({
-        actionId,
-        fromActiveBuild: true,
-      });
+      const rawItems = Array.isArray(payload.items) ? payload.items : [];
+      const explicitItems = rawItems
+        .filter(
+          (entry): entry is { productId: string; varietyId?: string; quantity?: number } =>
+            Boolean(entry && typeof entry === "object" && typeof (entry as { productId?: unknown }).productId === "string" && (entry as { productId: string }).productId.trim())
+        )
+        .map((entry) => ({
+          productId: entry.productId.trim(),
+          varietyId: typeof entry.varietyId === "string" && entry.varietyId.trim() ? entry.varietyId.trim() : "standard",
+          quantity: typeof entry.quantity === "number" && entry.quantity > 0 ? Math.floor(entry.quantity) : 1,
+        }));
+      const buildName =
+        typeof payload.buildName === "string" && payload.buildName.trim()
+          ? payload.buildName.trim()
+          : undefined;
+
+      const res =
+        explicitItems.length > 0
+          ? await addBuildToCartBatchApi({
+              actionId,
+              buildName,
+              items: explicitItems,
+            })
+          : await addBuildToCartBatchApi({
+              actionId,
+              fromActiveBuild: true,
+            });
       if (!res.alreadyExecuted && (res.addedCount ?? 0) <= 0) {
         return {
           ok: false,
