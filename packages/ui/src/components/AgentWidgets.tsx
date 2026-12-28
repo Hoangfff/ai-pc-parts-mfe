@@ -1,14 +1,19 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   dispatchAgentAction,
+  ensureMfeBridgeReplay,
   executeConfirmedAgentAction,
   getExecutedAction,
   type AgentAction,
   type ExecutedActionRecord,
 } from "@repo/ai-service-facade";
 import {
+  BUILD_UPDATED_EVENT,
+  CART_UPDATED_EVENT,
+  fetchBuildDraft,
+  fetchCart,
   saveBuildDraftApi,
   type CompatibilityReport,
   type PcBuildDraft,
@@ -71,6 +76,30 @@ export interface BuildBudgetGuardSummary {
   minPossiblePrice?: number;
 }
 
+function buildSlotsSignature(
+  slots?: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>
+): string {
+  if (!slots) return "";
+  return Object.entries(slots)
+    .filter(([, item]) => Boolean(item?.productId))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([slot, item]) => `${slot}:${item!.productId}`)
+    .join("|");
+}
+
+function slotsToCartItems(
+  slots?: Partial<Record<PcBuildSlotKey, PcBuildSlotItem>>
+): Array<{ productId: string; varietyId: string; quantity: number }> {
+  if (!slots) return [];
+  return Object.values(slots)
+    .filter((item): item is PcBuildSlotItem => Boolean(item?.productId))
+    .map((item) => ({
+      productId: item.productId,
+      varietyId: item.varietyId || "standard",
+      quantity: 1,
+    }));
+}
+
 export function BuildProposalCard({
   build,
   budgetGuard,
@@ -84,34 +113,157 @@ export function BuildProposalCard({
   alternatives?: AlternativeBuildOption[];
   actionId?: string;
 }) {
-  const cartActionId = actionId ? `${actionId}:add-build-cart` : undefined;
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const baseCartActionId = actionId ? `${actionId}:add-build-cart` : undefined;
+  const [appliedBanner, setAppliedBanner] = useState<{
+    targetSig: string;
+    message: string;
+  } | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [activeBuildSig, setActiveBuildSig] = useState<string | null>(null);
   const [cartAddedRecord, setCartAddedRecord] = useState<ExecutedActionRecord | null>(null);
-  const [isAdding, setIsAdding] = useState(false);
+  const [altCartRecords, setAltCartRecords] = useState<Record<number, ExecutedActionRecord>>({});
+  const [isAddingPrimary, setIsAddingPrimary] = useState(false);
+  const [addingAltIdx, setAddingAltIdx] = useState<number | null>(null);
+  const [isApplyingPrimary, setIsApplyingPrimary] = useState(false);
   const [applyingAltIdx, setApplyingAltIdx] = useState<number | null>(null);
+  const cartGenRef = useRef<number>(0);
+
+  const primarySig = useMemo(() => buildSlotsSignature(build.slots), [build.slots]);
 
   useEffect(() => {
-    if (!cartActionId) return;
-    const saved = getExecutedAction(cartActionId);
-    if (saved?.ok) {
-      setCartAddedRecord(saved);
+    if (!baseCartActionId) return;
+    const saved = getExecutedAction(baseCartActionId);
+    if (!saved?.ok) return;
+    let cancelled = false;
+    fetchCart()
+      .then((cart) => {
+        if (cancelled) return;
+        if (cart.totalCount > 0) {
+          setCartAddedRecord(saved);
+        } else {
+          cartGenRef.current += 1;
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCartAddedRecord(saved);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [baseCartActionId]);
+
+  // Keep BuildProposalCard synced in real time with PC Builder clears/edits and Cart clears
+  useEffect(() => {
+    ensureMfeBridgeReplay();
+    let cancelled = false;
+
+    const refreshActiveBuild = () => {
+      fetchBuildDraft()
+        .then((current) => {
+          if (!cancelled) {
+            setActiveBuildSig(buildSlotsSignature(current?.slots));
+          }
+        })
+        .catch(() => {
+          // ignore transient fetch errors
+        });
+    };
+
+    refreshActiveBuild();
+
+    const onBuildUpdated = (event: Event) => {
+      const custom = event as CustomEvent<{ build?: PcBuildDraft }>;
+      if (custom.detail?.build) {
+        const nextSig = buildSlotsSignature(custom.detail.build.slots);
+        setActiveBuildSig(nextSig);
+      } else {
+        refreshActiveBuild();
+      }
+    };
+
+    const onCartUpdated = (event: Event) => {
+      const custom = event as CustomEvent<{ totalCount?: number }>;
+      if (custom.detail?.totalCount === 0) {
+        cartGenRef.current += 1;
+        setCartAddedRecord(null);
+        setAltCartRecords({});
+      }
+    };
+
+    window.addEventListener(BUILD_UPDATED_EVENT, onBuildUpdated);
+    window.addEventListener(CART_UPDATED_EVENT, onCartUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(BUILD_UPDATED_EVENT, onBuildUpdated);
+      window.removeEventListener(CART_UPDATED_EVENT, onCartUpdated);
+    };
+  }, []);
+
+  // Automatically hide stale "Đã nạp ... vào PC Builder!" when PC Builder is cleared or changed
+  useEffect(() => {
+    if (!appliedBanner || activeBuildSig === null) return;
+    if (!activeBuildSig || activeBuildSig !== appliedBanner.targetSig) {
+      setAppliedBanner(null);
     }
-  }, [cartActionId]);
+  }, [activeBuildSig, appliedBanner]);
 
   const slotEntries = Object.entries(build.slots).filter(([, v]) => Boolean(v));
   const compat = build.compatibility;
+  const isPrimaryLoaded = Boolean(primarySig && activeBuildSig === primarySig);
 
-  const handleAddBuildToCart = async () => {
-    if (isAdding || cartAddedRecord?.ok) return;
-    setIsAdding(true);
-    setStatusMsg(null);
+  const handleApplyPrimary = async () => {
+    if (isApplyingPrimary || slotEntries.length === 0) return;
+    setIsApplyingPrimary(true);
+    setErrorMsg(null);
+    try {
+      const saved = await saveBuildDraftApi({
+        name: build.name,
+        budget: build.budget,
+        slots: build.slots,
+      });
+      const savedSig = buildSlotsSignature(saved.slots) || primarySig;
+      setActiveBuildSig(savedSig);
+      dispatchAgentAction({
+        type: "LOAD_PC_BUILD",
+        requiresConfirmation: false,
+        payload: { buildId: saved.id },
+      });
+      setAppliedBanner({
+        targetSig: savedSig,
+        message: `Đã nạp "${build.name}" vào PC Builder!`,
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Không thể nạp bộ cấu hình này.");
+    } finally {
+      setIsApplyingPrimary(false);
+    }
+  };
+
+  const handleAddPrimaryToCart = async () => {
+    if (isAddingPrimary || cartAddedRecord?.ok) return;
+    const items = slotsToCartItems(build.slots);
+    if (items.length === 0) {
+      setErrorMsg("Cấu hình này chưa có linh kiện hợp lệ để thêm vào giỏ.");
+      return;
+    }
+    setIsAddingPrimary(true);
+    setErrorMsg(null);
+    const attemptActionId = baseCartActionId
+      ? cartGenRef.current > 0
+        ? `${baseCartActionId}:g${cartGenRef.current}`
+        : baseCartActionId
+      : undefined;
     try {
       const res = await executeConfirmedAgentAction(
         {
           type: "ADD_BUILD_TO_CART",
-          payload: { buildId: build.id },
+          payload: {
+            buildId: build.id,
+            buildName: build.name,
+            items,
+          },
         },
-        { actionId: cartActionId }
+        { actionId: attemptActionId }
       );
       if (res.ok) {
         setCartAddedRecord({
@@ -121,34 +273,82 @@ export function BuildProposalCard({
           actionType: "ADD_BUILD_TO_CART",
         });
       } else {
-        setStatusMsg(res.message);
+        setErrorMsg(res.message);
       }
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : "Không thể thêm vào giỏ.");
+      setErrorMsg(err instanceof Error ? err.message : "Không thể thêm vào giỏ.");
     } finally {
-      setIsAdding(false);
+      setIsAddingPrimary(false);
     }
   };
 
   const handleApplyAlternative = async (alt: AlternativeBuildOption, idx: number) => {
     setApplyingAltIdx(idx);
-    setStatusMsg(null);
+    setErrorMsg(null);
     try {
       const saved = await saveBuildDraftApi({
         name: alt.name,
         budget: build.budget,
         slots: alt.slots,
       });
+      const savedSig = buildSlotsSignature(saved.slots) || buildSlotsSignature(alt.slots);
+      setActiveBuildSig(savedSig);
       dispatchAgentAction({
         type: "LOAD_PC_BUILD",
         requiresConfirmation: false,
         payload: { buildId: saved.id },
       });
-      setStatusMsg(`Đã nạp "${alt.name}" vào PC Builder!`);
+      setAppliedBanner({
+        targetSig: savedSig,
+        message: `Đã nạp "${alt.name}" vào PC Builder!`,
+      });
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : "Không thể áp dụng bộ cấu hình này.");
+      setErrorMsg(err instanceof Error ? err.message : "Không thể áp dụng bộ cấu hình này.");
     } finally {
       setApplyingAltIdx(null);
+    }
+  };
+
+  const handleAddAlternativeToCart = async (alt: AlternativeBuildOption, idx: number) => {
+    if (addingAltIdx === idx || altCartRecords[idx]?.ok) return;
+    const items = slotsToCartItems(alt.slots);
+    if (items.length === 0) {
+      setErrorMsg("Phương án này chưa có linh kiện hợp lệ để thêm vào giỏ.");
+      return;
+    }
+    setAddingAltIdx(idx);
+    setErrorMsg(null);
+    const altActionId = actionId
+      ? `${actionId}:alt-${idx}-cart${cartGenRef.current > 0 ? `:g${cartGenRef.current}` : ""}`
+      : undefined;
+    try {
+      const res = await executeConfirmedAgentAction(
+        {
+          type: "ADD_BUILD_TO_CART",
+          payload: {
+            buildName: alt.name,
+            items,
+          },
+        },
+        { actionId: altActionId }
+      );
+      if (res.ok) {
+        setAltCartRecords((prev) => ({
+          ...prev,
+          [idx]: {
+            ok: true,
+            message: res.message,
+            executedAt: new Date().toISOString(),
+            actionType: "ADD_BUILD_TO_CART",
+          },
+        }));
+      } else {
+        setErrorMsg(res.message);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Không thể thêm phương án này vào giỏ.");
+    } finally {
+      setAddingAltIdx(null);
     }
   };
 
@@ -227,6 +427,19 @@ export function BuildProposalCard({
         >
           Mở PC Builder ▸
         </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          pill
+          disabled={isApplyingPrimary || isPrimaryLoaded || slotEntries.length === 0}
+          onClick={() => void handleApplyPrimary()}
+        >
+          {isApplyingPrimary
+            ? "Đang nạp..."
+            : isPrimaryLoaded
+              ? "✓ Đang ở PC Builder"
+              : "Nạp bộ này vào PC Builder ▸"}
+        </Button>
         {cartAddedRecord?.ok ? (
           <Button
             variant="outline"
@@ -241,10 +454,10 @@ export function BuildProposalCard({
             variant="outline"
             size="sm"
             pill
-            disabled={isAdding || slotEntries.length === 0}
-            onClick={handleAddBuildToCart}
+            disabled={isAddingPrimary || slotEntries.length === 0}
+            onClick={() => void handleAddPrimaryToCart()}
           >
-            {isAdding ? "Đang thêm toàn bộ vào giỏ..." : "+ Thêm cả bộ vào giỏ"}
+            {isAddingPrimary ? "Đang thêm toàn bộ vào giỏ..." : "+ Thêm cả bộ vào giỏ"}
           </Button>
         )}
       </div>
@@ -262,6 +475,10 @@ export function BuildProposalCard({
             const tierMeta = TIER_LABELS_VI[alt.tier] ?? TIER_LABELS_VI.alternative;
             const cpuName = alt.slots.cpu?.title;
             const gpuName = alt.slots.gpu?.title;
+            const altSig = buildSlotsSignature(alt.slots);
+            const isAltLoaded = Boolean(altSig && activeBuildSig === altSig);
+            const altCartRecord = altCartRecords[idx];
+            const altItemCount = slotsToCartItems(alt.slots).length;
             return (
               <div key={`${alt.name}-${idx}`} className={styles.altCard}>
                 <div className={styles.itemTop}>
@@ -291,19 +508,49 @@ export function BuildProposalCard({
                     variant="outline"
                     size="sm"
                     pill
-                    disabled={applyingAltIdx === idx}
+                    disabled={applyingAltIdx === idx || isAltLoaded || altItemCount === 0}
                     onClick={() => void handleApplyAlternative(alt, idx)}
                   >
-                    {applyingAltIdx === idx ? "Đang nạp..." : "Áp dụng bộ này vào PC Builder ▸"}
+                    {applyingAltIdx === idx
+                      ? "Đang nạp..."
+                      : isAltLoaded
+                        ? "✓ Đang ở PC Builder"
+                        : "Áp dụng bộ này vào PC Builder ▸"}
                   </Button>
+                  {altCartRecord?.ok ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      pill
+                      onClick={() => navigateWithProgress("/checkout")}
+                    >
+                      Xem giỏ hàng ▸
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      pill
+                      disabled={addingAltIdx === idx || altItemCount === 0}
+                      onClick={() => void handleAddAlternativeToCart(alt, idx)}
+                    >
+                      {addingAltIdx === idx ? "Đang thêm..." : "+ Thêm bộ này vào giỏ"}
+                    </Button>
+                  )}
                 </div>
+                {altCartRecord?.ok && (
+                  <div className={styles.confirmedBox}>
+                    <span>✓ {altCartRecord.message}</span>
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
       )}
 
-      {statusMsg && <div className={styles.feedbackOk}>{statusMsg}</div>}
+      {appliedBanner && <div className={styles.feedbackOk}>{appliedBanner.message}</div>}
+      {errorMsg && <div className={styles.feedbackErr}>⚠ {errorMsg}</div>}
     </div>
   );
 }

@@ -171,6 +171,15 @@
   font-weight: 600;
 }
 
+.activeBuildBadge {
+  font-size: 0.7rem;
+  color: #6ee7b7;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
 .vndHint {
   font-size: 0.68rem;
   color: var(--text-muted);
