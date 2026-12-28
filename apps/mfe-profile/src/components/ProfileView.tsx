@@ -52,7 +52,10 @@ export function ProfileView({ initialEmbedded = false }: { initialEmbedded?: boo
               <div>
                 <h1 className={styles.name}>{isLoading ? "Loading profile..." : profile.name}</h1>
                 <div className={styles.meta}>
-                  CoreForge Member since {profile.memberSince} &nbsp;•&nbsp; {profile.email}
+                  {auth.authenticated
+                    ? `CoreForge Member since ${profile.memberSince}`
+                    : "Guest Session"}{" "}
+                  &nbsp;•&nbsp; {profile.email}
                 </div>
               </div>
             </div>
@@ -65,7 +68,7 @@ export function ProfileView({ initialEmbedded = false }: { initialEmbedded?: boo
               </a>
             ) : (
               <Button variant="accent" size="md" pill onClick={() => setAuthModalOpen(true)}>
-                👤 Đăng nhập / Đăng ký ▸
+                👤 Sign In / Register ▸
               </Button>
             )}
           </section>
@@ -86,7 +89,7 @@ export function ProfileView({ initialEmbedded = false }: { initialEmbedded?: boo
               </div>
               <div className={styles.infoRow}>
                 <span className={styles.infoLabel}>Phone</span>
-                <span className={styles.infoVal}>{profile.phone}</span>
+                <span className={styles.infoVal}>{profile.phone || "Not set"}</span>
               </div>
             </section>
 
@@ -98,16 +101,18 @@ export function ProfileView({ initialEmbedded = false }: { initialEmbedded?: boo
               <div className={styles.infoRow}>
                 <span className={styles.infoLabel}>Card</span>
                 <span className={styles.infoVal}>
-                  {profile.payment.brand} •••• {profile.payment.last4}
+                  {profile.payment.brand && profile.payment.last4
+                    ? `${profile.payment.brand} •••• ${profile.payment.last4}`
+                    : "Not set"}
                 </span>
               </div>
               <div className={styles.infoRow}>
                 <span className={styles.infoLabel}>Expires</span>
-                <span className={styles.infoVal}>{profile.payment.expiry}</span>
+                <span className={styles.infoVal}>{profile.payment.expiry || "Not set"}</span>
               </div>
               <div className={styles.infoRow}>
                 <span className={styles.infoLabel}>Billing ZIP</span>
-                <span className={styles.infoVal}>{profile.payment.billingZip}</span>
+                <span className={styles.infoVal}>{profile.payment.billingZip || "Not set"}</span>
               </div>
             </section>
           </div>
@@ -169,7 +174,7 @@ export function ProfileView({ initialEmbedded = false }: { initialEmbedded?: boo
 
       <AuthModal
         isOpen={authModalOpen}
-        reasonMessage="Đăng nhập hoặc đăng ký để lưu lịch sử đơn hàng, cấu hình PC và các cuộc trò chuyện cùng Celeste."
+        reasonMessage="Sign in or create an account to save your order history, PC builds, and chat sessions with Celeste."
         onClose={() => setAuthModalOpen(false)}
       />
     </div>

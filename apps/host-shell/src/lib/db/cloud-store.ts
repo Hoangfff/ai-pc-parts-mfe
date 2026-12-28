@@ -273,6 +273,24 @@ export async function dbInsertOrder(userId: string, order: PurchaseOrder): Promi
 
 /* --------------------------- PROFILE OPERATIONS ---------------------------- */
 
+function makeBlankProfile(
+  fallback?: { name?: string; email?: string; avatarInitials?: string }
+): UserProfileData {
+  return {
+    name: fallback?.name ?? "",
+    email: fallback?.email ?? "",
+    phone: "",
+    avatarInitials: fallback?.avatarInitials ?? "CF",
+    memberSince: String(new Date().getFullYear()),
+    payment: {
+      brand: "",
+      last4: "",
+      expiry: "",
+      billingZip: "",
+    },
+  };
+}
+
 export async function dbGetProfile(
   userId = DEFAULT_USER_ID,
   fallback?: { name?: string; email?: string; avatarInitials?: string }
@@ -281,12 +299,7 @@ export async function dbGetProfile(
   if (!supabase) {
     const mem = getEphemeralStore().profiles.get(userId);
     if (mem) return mem;
-    return {
-      ...structuredClone(INITIAL_PROFILE_SEED),
-      name: fallback?.name ?? INITIAL_PROFILE_SEED.name,
-      email: fallback?.email ?? INITIAL_PROFILE_SEED.email,
-      avatarInitials: fallback?.avatarInitials ?? INITIAL_PROFILE_SEED.avatarInitials,
-    };
+    return makeBlankProfile(fallback);
   }
 
   const { data, error } = await supabase
@@ -296,12 +309,7 @@ export async function dbGetProfile(
     .maybeSingle();
 
   if (error || !data) {
-    return {
-      ...structuredClone(INITIAL_PROFILE_SEED),
-      name: fallback?.name ?? INITIAL_PROFILE_SEED.name,
-      email: fallback?.email ?? INITIAL_PROFILE_SEED.email,
-      avatarInitials: fallback?.avatarInitials ?? INITIAL_PROFILE_SEED.avatarInitials,
-    };
+    return makeBlankProfile(fallback);
   }
 
   const payment = (data.payment ?? {}) as Partial<UserProfileData["payment"]>;
@@ -312,10 +320,10 @@ export async function dbGetProfile(
     avatarInitials: String(data.avatar_initials ?? "CF"),
     memberSince: String(data.member_since ?? String(new Date().getFullYear())),
     payment: {
-      brand: payment.brand ?? "Visa",
-      last4: payment.last4 ?? "4242",
-      expiry: payment.expiry ?? "09/28",
-      billingZip: payment.billingZip ?? "78701",
+      brand: payment.brand ?? "",
+      last4: payment.last4 ?? "",
+      expiry: payment.expiry ?? "",
+      billingZip: payment.billingZip ?? "",
     },
   };
 }

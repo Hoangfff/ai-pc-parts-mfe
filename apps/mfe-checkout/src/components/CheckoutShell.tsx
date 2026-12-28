@@ -6,6 +6,7 @@ import {
   PROMO_CODE_FORGE10,
   calculateOrderTotals,
   fetchAuthMe,
+  fetchProfile,
   type AuthSessionSnapshot,
 } from "@repo/core-shared";
 import {
@@ -51,18 +52,45 @@ export function CheckoutShell({ initialEmbedded = false }: { initialEmbedded?: b
   const [pendingActionAfterAuth, setPendingActionAfterAuth] = useState<
     "checkout" | "place-order" | null
   >(null);
+  const [shippingName, setShippingName] = useState("");
+  const [shippingStreet, setShippingStreet] = useState("");
+  const [shippingCity, setShippingCity] = useState("");
+  const [shippingZip, setShippingZip] = useState("");
 
   useEffect(() => {
     let active = true;
+    const syncAuthAndShipping = (session: AuthSessionSnapshot) => {
+      if (!active) return;
+      setAuth(session);
+      if (session.authenticated && session.user) {
+        const userName = session.user.name;
+        setShippingName((prev) => (prev.trim() ? prev : userName));
+        fetchProfile()
+          .then((snap) => {
+            if (!active) return;
+            if (snap.profile.name) {
+              setShippingName((prev) => (prev.trim() ? prev : snap.profile.name));
+            }
+            if (snap.profile.payment?.billingZip) {
+              setShippingZip((prev) => (prev.trim() ? prev : snap.profile.payment.billingZip));
+            }
+          })
+          .catch(() => {});
+      } else {
+        setShippingName("");
+        setShippingStreet("");
+        setShippingCity("");
+        setShippingZip("");
+      }
+    };
+
     fetchAuthMe()
-      .then((session) => {
-        if (active) setAuth(session);
-      })
+      .then((session) => syncAuthAndShipping(session))
       .catch(() => {});
 
     const onAuthUpdated = (event: Event) => {
       const custom = event as CustomEvent<AuthSessionSnapshot>;
-      if (custom.detail) setAuth(custom.detail);
+      if (custom.detail) syncAuthAndShipping(custom.detail);
     };
     window.addEventListener(AUTH_UPDATED_EVENT, onAuthUpdated);
     return () => {
@@ -332,19 +360,39 @@ export function CheckoutShell({ initialEmbedded = false }: { initialEmbedded?: b
                       <div className={styles.formGrid}>
                         <label className={`${styles.fieldLabel} ${styles.fieldFull}`}>
                           Full Name
-                          <input className={styles.input} defaultValue="Alex Mercer" />
+                          <input
+                            className={styles.input}
+                            placeholder="Enter your full name"
+                            value={shippingName}
+                            onChange={(e) => setShippingName(e.target.value)}
+                          />
                         </label>
                         <label className={`${styles.fieldLabel} ${styles.fieldFull}`}>
                           Street Address
-                          <input className={styles.input} defaultValue="742 Evergreen Terrace" />
+                          <input
+                            className={styles.input}
+                            placeholder="Enter street address"
+                            value={shippingStreet}
+                            onChange={(e) => setShippingStreet(e.target.value)}
+                          />
                         </label>
                         <label className={styles.fieldLabel}>
                           City
-                          <input className={styles.input} defaultValue="Austin" />
+                          <input
+                            className={styles.input}
+                            placeholder="Enter city"
+                            value={shippingCity}
+                            onChange={(e) => setShippingCity(e.target.value)}
+                          />
                         </label>
                         <label className={styles.fieldLabel}>
                           ZIP Code
-                          <input className={styles.input} defaultValue="78701" />
+                          <input
+                            className={styles.input}
+                            placeholder="Enter ZIP / postal code"
+                            value={shippingZip}
+                            onChange={(e) => setShippingZip(e.target.value)}
+                          />
                         </label>
                       </div>
                     </section>
@@ -480,8 +528,8 @@ export function CheckoutShell({ initialEmbedded = false }: { initialEmbedded?: b
                           lineHeight: 1.4,
                         }}
                       >
-                        Bạn đang ở chế độ <strong>Khách</strong>. Khi bấm thanh toán, hệ thống sẽ
-                        yêu cầu Đăng nhập/Đăng ký và <strong>giữ nguyên 100% giỏ hàng, PC Build &amp; chat</strong>.
+                        You are browsing as a <strong>Guest</strong>. Signing in or creating an
+                        account at checkout will preserve <strong>100% of your cart, PC Build &amp; chat</strong>.
                       </div>
                     )}
                     <Button
@@ -494,7 +542,7 @@ export function CheckoutShell({ initialEmbedded = false }: { initialEmbedded?: b
                     >
                       {auth.authenticated
                         ? "Proceed to Checkout ▸"
-                        : "Đăng nhập để Thanh toán ▸"}
+                        : "Sign In to Checkout ▸"}
                     </Button>
                   </>
                 ) : (
@@ -535,13 +583,16 @@ export function CheckoutShell({ initialEmbedded = false }: { initialEmbedded?: b
 
       <AuthModal
         isOpen={authModalOpen}
-        reasonMessage="Vui lòng Đăng nhập hoặc Đăng ký tài khoản CoreForge để hoàn tất thanh toán và lưu lịch sử đơn hàng."
+        reasonMessage="Please sign in or create a CoreForge account to complete checkout and save your order history."
         onClose={() => {
           setAuthModalOpen(false);
           setPendingActionAfterAuth(null);
         }}
         onSuccess={(session) => {
           setAuth(session);
+          if (session.user?.name) {
+            setShippingName((prev) => (prev.trim() ? prev : session.user!.name));
+          }
           if (pendingActionAfterAuth === "checkout" || pendingActionAfterAuth === "place-order") {
             setStep("checkout");
           }

@@ -83,18 +83,18 @@ export async function registerMemberAccount(params: {
   const sessionId = params.sessionId || DEFAULT_CHAT_SESSION_ID;
 
   if (name.length < 2) {
-    throw new Error("Tên hiển thị cần tối thiểu 2 ký tự.");
+    throw new Error("Display name must be at least 2 characters.");
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    throw new Error("Địa chỉ email không hợp lệ.");
+    throw new Error("Please enter a valid email address.");
   }
   if (password.length < 6) {
-    throw new Error("Mật khẩu cần tối thiểu 6 ký tự.");
+    throw new Error("Password must be at least 6 characters.");
   }
 
   const existing = await dbGetAppUserByEmail(email);
   if (existing) {
-    throw new Error("Email này đã được đăng ký. Vui lòng đăng nhập.");
+    throw new Error("This email is already registered. Please sign in.");
   }
 
   const id = `usr-${crypto.randomUUID().slice(0, 12)}`;
@@ -110,12 +110,17 @@ export async function registerMemberAccount(params: {
 
   await dbCreateAppUser(record);
   await dbUpsertProfile(id, {
-    ...structuredClone(INITIAL_PROFILE_SEED),
     name,
     email,
     phone: "",
     avatarInitials,
     memberSince: String(new Date().getFullYear()),
+    payment: {
+      brand: "",
+      last4: "",
+      expiry: "",
+      billingZip: "",
+    },
   });
 
   // Preserve 100% of Guest's cart, PC builds, and chat sessions seamlessly!
@@ -142,7 +147,7 @@ export async function loginMemberAccount(params: {
 
   const found = await dbGetAppUserByEmail(email);
   if (!found || !verifyPassword(params.password, found.passwordHash)) {
-    throw new Error("Email hoặc mật khẩu không chính xác.");
+    throw new Error("Invalid email or password.");
   }
 
   // Preserve 100% of Guest's cart, PC builds, and chat sessions seamlessly!
@@ -323,7 +328,7 @@ export async function addActiveBuildToCartBatch(
   );
 
   if (slotItems.length === 0) {
-    throw new Error("Chưa có linh kiện nào trong bản nháp PC Build.");
+    throw new Error("No parts in the current PC build draft.");
   }
 
   const resolvedProducts = await Promise.all(
@@ -465,15 +470,15 @@ export async function getProfileSnapshot(
   if (!isAuthenticated) {
     return {
       profile: {
-        name: "Tài khoản Khách (Guest)",
-        email: "Chưa đăng nhập — dữ liệu chỉ giữ trong phiên hiện tại",
+        name: "Guest Account",
+        email: "Not signed in — data is kept for this browser tab session only",
         phone: "",
-        avatarInitials: "GK",
+        avatarInitials: "GS",
         memberSince: String(new Date().getFullYear()),
         payment: {
-          brand: "Chưa lưu",
-          last4: "0000",
-          expiry: "--/--",
+          brand: "",
+          last4: "",
+          expiry: "",
           billingZip: "",
         },
       },

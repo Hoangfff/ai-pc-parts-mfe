@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AUTH_UPDATED_EVENT,
-  INITIAL_PROFILE_SEED,
   fetchAuthMe,
   fetchProfile,
   type AuthSessionSnapshot,
@@ -11,8 +10,22 @@ import {
   type UserProfileData,
 } from "@repo/core-shared";
 
+const EMPTY_PROFILE: UserProfileData = {
+  name: "Guest Account",
+  email: "",
+  phone: "",
+  avatarInitials: "GS",
+  memberSince: String(new Date().getFullYear()),
+  payment: {
+    brand: "",
+    last4: "",
+    expiry: "",
+    billingZip: "",
+  },
+};
+
 export function useProfileData() {
-  const [profile, setProfile] = useState<UserProfileData>(INITIAL_PROFILE_SEED);
+  const [profile, setProfile] = useState<UserProfileData>(EMPTY_PROFILE);
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [auth, setAuth] = useState<AuthSessionSnapshot>({
     authenticated: false,
